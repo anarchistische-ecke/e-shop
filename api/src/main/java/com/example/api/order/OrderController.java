@@ -2,6 +2,7 @@ package com.example.api.order;
 
 import com.example.api.admincms.DirectusAdminService;
 import com.example.api.auth.MagicLinkService;
+import com.example.api.config.GlobalExceptionHandler.ApiError;
 import com.example.api.metrika.MetrikaOutboxService;
 import com.example.api.notification.EmailService;
 import com.example.api.notification.NotificationOrchestrator;
@@ -25,6 +26,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -134,6 +136,9 @@ public class OrderController {
             throw new IllegalStateException("Checkout request is already being processed");
         }
         if (attemptState.status() == OrderService.CheckoutAttemptStatus.COMPLETED) {
+            if (orderService.hasUnsubmittedCheckoutItems(request.cartId)) {
+                throw new CheckoutCartChangedException();
+            }
             Order existingOrder = orderService.findOrderByCheckoutAttempt(effectiveIdempotencyKey, requestHash);
             String replayReturnUrl = resolveReturnUrl(request.returnUrl, request.orderPageUrl, existingOrder);
             if (!StringUtils.hasText(replayReturnUrl)) {
@@ -199,6 +204,15 @@ public class OrderController {
             throw ex;
         }
     }
+
+    @ExceptionHandler(CheckoutCartChangedException.class)
+    public ResponseEntity<ApiError> handleCheckoutCartChanged() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(
+                "CHECKOUT_CART_CHANGED", "Проверьте состав корзины перед оплатой.", false, List.of()
+        ));
+    }
+
+    static class CheckoutCartChangedException extends RuntimeException {}
 
     @PostMapping("/admin-link")
     public ResponseEntity<OrderLinkResponse> createAdminLink(@Valid @RequestBody AdminLinkRequest request,

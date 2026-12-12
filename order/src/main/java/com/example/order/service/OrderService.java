@@ -116,7 +116,7 @@ public class OrderService {
                         (left, right) -> left
                 ));
         for (CartItem ci : cart.getItems()) {
-            String itemKey = baseKey + "-" + ci.getVariantId();
+            String itemKey = baseKey + "-" + (ci.getId() != null ? ci.getId() : ci.getVariantId());
             inventoryService.adjustStock(ci.getVariantId(), -ci.getQuantity(), itemKey, "ORDER");
             CartPricingSummary.CartPricingLine pricingLine = pricingLines.get(ci.getVariantId());
             Money unitPrice = pricingLine != null && pricingLine.unitPrice() != null
@@ -320,6 +320,10 @@ public class OrderService {
                     ? CheckoutAttemptState.inProgress()
                     : CheckoutAttemptState.completed(raceWinner.getOrderId());
         }
+    }
+
+    public boolean hasUnsubmittedCheckoutItems(UUID cartId) {
+        return cartService.hasItems(cartId);
     }
 
     public void completeCheckoutAttempt(String keyValue, String requestHash, UUID orderId) {

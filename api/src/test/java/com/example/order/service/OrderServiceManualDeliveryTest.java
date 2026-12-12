@@ -54,7 +54,9 @@ class OrderServiceManualDeliveryTest {
         UUID customerId = UUID.randomUUID();
         UUID variantId = UUID.randomUUID();
         Cart cart = new Cart(customerId);
-        cart.addItem(new CartItem(variantId, 2, Money.of(210000, "RUB")));
+        CartItem cartItem = new CartItem(variantId, 2, Money.of(210000, "RUB"));
+        cartItem.setId(UUID.randomUUID());
+        cart.addItem(cartItem);
         when(cartService.getCartById(cartId)).thenReturn(cart);
         when(cartService.calculateCartPricing(cartId)).thenReturn(new CartPricingSummary(
                 Money.of(420000, "RUB"),
@@ -123,7 +125,7 @@ class OrderServiceManualDeliveryTest {
         assertEquals("Москва, Тестовая улица, 1", order.getHomeAddress());
 
         verify(cartService).clearCart(cartId);
-        verify(inventoryService).adjustStock(variantId, -2, "order-cart-" + cartId + "-" + variantId, "ORDER");
+        verify(inventoryService).adjustStock(variantId, -2, "order-cart-" + cartId + "-" + cartItem.getId(), "ORDER");
     }
 
     @Test

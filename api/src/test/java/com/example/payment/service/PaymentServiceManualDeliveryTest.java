@@ -12,10 +12,14 @@ import com.example.payment.repository.PaymentRefundItemRepository;
 import com.example.payment.repository.PaymentRepository;
 import com.example.payment.repository.SavedPaymentMethodRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.ObjectProvider;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -72,9 +76,11 @@ class PaymentServiceManualDeliveryTest {
         verify(yooKassaClient, never()).getPayment(any());
     }
 
-    @Test
+    @ParameterizedTest
+    @MethodSource("receiptDescriptions")
     @SuppressWarnings("unchecked")
-    void createYooKassaPaymentUsesProductTotalAndNoDeliveryReceiptLineForManualDelivery() {
+    void createYooKassaPaymentUsesProductTotalAndNoDeliveryReceiptLineForManualDelivery(
+            String productName, String variantName, String receiptDescription) {
         PaymentRepository paymentRepository = mock(PaymentRepository.class);
         PaymentRefundRepository paymentRefundRepository = mock(PaymentRefundRepository.class);
         SavedPaymentMethodRepository savedPaymentMethodRepository = mock(SavedPaymentMethodRepository.class);
@@ -116,8 +122,8 @@ class PaymentServiceManualDeliveryTest {
         order.setReceiptEmail("buyer@example.test");
         order.setContactPhone("+7 (999) 000-00-00");
         OrderItem item = new OrderItem(UUID.randomUUID(), 1, Money.of(420000, "RUB"));
-        item.setProductName("Сатиновый комплект Sand");
-        item.setVariantName("200x220");
+        item.setProductName(productName);
+        item.setVariantName(variantName);
         order.addItem(item);
 
         when(orderRepository.findWithItemsById(orderId)).thenReturn(Optional.of(order));
@@ -155,12 +161,22 @@ class PaymentServiceManualDeliveryTest {
         assertEquals("ru_RU", request.confirmation.locale);
         assertEquals(6, request.receipt.taxSystemCode);
         assertEquals(1, request.receipt.items.size());
-        assertEquals("Сатиновый комплект Sand (200x220)", request.receipt.items.getFirst().description);
+        assertEquals(receiptDescription, request.receipt.items.getFirst().description);
         assertEquals(2, request.receipt.items.getFirst().vatCode);
         assertEquals("full_prepayment", request.receipt.items.getFirst().paymentMode);
         assertEquals("commodity", request.receipt.items.getFirst().paymentSubject);
         assertEquals("+79990000000", request.receipt.customer.phone);
         assertEquals(420000, payment.getAmount().getAmount());
         assertNull(order.getDeliveryAmount());
+    }
+
+    private static Stream<Arguments> receiptDescriptions() {
+        String catalogTitle = "Solid Linen Satin от KAZANOV.A. Сон в объятиях природы: лён, сатин, деликатный волан Chantilly!";
+        String longTitle = "Я".repeat(127) + "𐐀";
+        return Stream.of(
+                Arguments.of("Сатиновый комплект Sand", "200x220", "Сатиновый комплект Sand (200x220)"),
+                Arguments.of(catalogTitle, catalogTitle, catalogTitle),
+                Arguments.of(longTitle + " сверх лимита", "200x220", longTitle)
+        );
     }
 }

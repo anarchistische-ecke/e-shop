@@ -14,6 +14,8 @@ import com.example.payment.domain.PaymentStatus;
 import com.example.payment.service.PaymentService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -293,8 +295,9 @@ class OrderControllerCheckoutTest {
         verify(orderService, never()).releaseCheckoutAttemptIfUnbound(anyString(), anyString());
     }
 
-    @Test
-    void checkoutReplayUsesExistingBoundOrder() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void checkoutReplayUsesExistingBoundOrderOnlyWhenTheCartIsEmpty(boolean cartHasItems) {
         OrderService orderService = mock(OrderService.class);
         CustomerService customerService = mock(CustomerService.class);
         PaymentService paymentService = mock(PaymentService.class);
@@ -326,6 +329,7 @@ class OrderControllerCheckoutTest {
         )).thenReturn(customer);
         when(orderService.acquireCheckoutAttempt(eq("body-key-1"), anyString()))
                 .thenReturn(OrderService.CheckoutAttemptState.completed(orderId));
+        when(orderService.hasUnsubmittedCheckoutItems(cartId)).thenReturn(cartHasItems);
         when(orderService.findOrderByCheckoutAttempt(eq("body-key-1"), anyString())).thenReturn(order);
         when(paymentService.createYooKassaPayment(
                 eq(orderId),
@@ -337,26 +341,31 @@ class OrderControllerCheckoutTest {
                 eq("REDIRECT")
         )).thenReturn(payment);
 
-        ResponseEntity<OrderController.OrderCheckoutResponse> response = controller.checkout(
-                new OrderController.CheckoutRequest(
-                        cartId,
-                        "customer@example.test",
-                        "Customer",
-                        "+79990000000",
-                        "Address",
-                        "https://yug-postel.ru/order/{token}",
-                        "https://yug-postel.ru/order/{token}",
-                        "REDIRECT",
-                        false,
-                        null,
-                        "https://yug-postel.ru/account?order={orderId}#orders",
-                        new OrderController.AddressPartsRequest("350000", "Krasnodar", "Street 1", "Flat 2"),
-                        "body-key-1"
-                ),
+        OrderController.CheckoutRequest request = new OrderController.CheckoutRequest(
+                cartId,
+                "customer@example.test",
+                "Customer",
+                "+79990000000",
+                "Address",
+                "https://yug-postel.ru/order/{token}",
+                "https://yug-postel.ru/order/{token}",
+                "REDIRECT",
+                false,
                 null,
-                null
+                "https://yug-postel.ru/account?order={orderId}#orders",
+                new OrderController.AddressPartsRequest("350000", "Krasnodar", "Street 1", "Flat 2"),
+                "body-key-1"
         );
 
+        if (cartHasItems) {
+            assertThatThrownBy(() -> controller.checkout(request, null, null))
+                    .isInstanceOf(OrderController.CheckoutCartChangedException.class);
+            verify(orderService, never()).findOrderByCheckoutAttempt(anyString(), anyString());
+            verify(paymentService, never()).createYooKassaPayment(any(), any(), any(), any(), any(), any(), any());
+            return;
+        }
+
+        ResponseEntity<OrderController.OrderCheckoutResponse> response = controller.checkout(request, null, null);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().order().getId()).isEqualTo(orderId);

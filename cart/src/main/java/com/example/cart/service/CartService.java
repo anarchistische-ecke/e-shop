@@ -178,6 +178,11 @@ public class CartService {
         cartRedisTemplate.delete(key(cartId));
     }
 
+    public boolean hasItems(UUID cartId) {
+        Cart cart = cartRedisTemplate.opsForValue().get(key(cartId));
+        return cart != null && cart.getItems() != null && !cart.getItems().isEmpty();
+    }
+
     private void refreshCartItemPrices(Cart cart) {
         if (cart == null || cart.getItems() == null || cart.getItems().isEmpty()) {
             return;

@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 @Transactional
 public class PaymentService {
     private static final Logger LOGGER = LoggerFactory.getLogger(PaymentService.class);
+    private static final int RECEIPT_ITEM_DESCRIPTION_LIMIT = 128;
 
     private final PaymentRepository paymentRepository;
     private final PaymentRefundRepository paymentRefundRepository;
@@ -702,7 +703,7 @@ public class PaymentService {
 
     private YooKassaClient.ReceiptItem buildReceiptItem(OrderItem item, int quantity, Money unitPrice, String suffix) {
         YooKassaClient.ReceiptItem receiptItem = new YooKassaClient.ReceiptItem();
-        receiptItem.description = buildItemDescription(item) + (suffix != null ? suffix : "");
+        receiptItem.description = buildItemDescription(item, suffix != null ? suffix : "");
         receiptItem.quantity = BigDecimal.valueOf(quantity);
         receiptItem.amount = YooKassaClient.Amount.of(formatAmount(unitPrice), unitPrice.getCurrency());
         receiptItem.vatCode = resolveVatCode();
@@ -725,14 +726,17 @@ public class PaymentService {
         return config != null ? config.taxSystemCode() : yooKassaClient.getTaxSystemCode();
     }
 
-    private String buildItemDescription(OrderItem item) {
+    private String buildItemDescription(OrderItem item, String suffix) {
         String product = (item.getProductName() != null && !item.getProductName().isBlank())
-                ? item.getProductName()
+                ? item.getProductName().strip()
                 : "Item";
-        String variant = (item.getVariantName() != null && !item.getVariantName().isBlank())
-                ? " (" + item.getVariantName() + ")"
-                : "";
-        return product + variant;
+        String variant = item.getVariantName() != null ? item.getVariantName().strip() : "";
+        String description = variant.isEmpty() || product.equals(variant) ? product : product + " (" + variant + ")";
+        int maxLength = RECEIPT_ITEM_DESCRIPTION_LIMIT - suffix.length();
+        if (description.codePointCount(0, description.length()) > maxLength) {
+            description = description.substring(0, description.offsetByCodePoints(0, maxLength)).stripTrailing();
+        }
+        return description + suffix;
     }
 
     private PaymentStatus mapYooKassaStatus(String status) {
