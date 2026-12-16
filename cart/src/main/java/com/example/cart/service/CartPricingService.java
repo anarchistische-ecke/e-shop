@@ -7,8 +7,13 @@ import com.example.common.domain.Money;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 
 public interface CartPricingService {
+
+    default Function<ProductVariant, VariantPricing> catalogueVariantPricing() {
+        return this::resolveVariantPricing;
+    }
 
     default VariantPricing resolveVariantPricing(ProductVariant variant) {
         Money price = variant != null ? variant.getPrice() : null;
