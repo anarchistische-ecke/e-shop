@@ -44,13 +44,16 @@ public class CatalogueListingController {
 
     private final CatalogService catalogService;
     private final CatalogueResponseFactory responseFactory;
+    private final CatalogueLeadPhotoProperties leadPhotos;
 
     public CatalogueListingController(
             CatalogService catalogService,
-            CatalogueResponseFactory responseFactory
+            CatalogueResponseFactory responseFactory,
+            CatalogueLeadPhotoProperties leadPhotos
     ) {
         this.catalogService = catalogService;
         this.responseFactory = responseFactory;
+        this.leadPhotos = leadPhotos;
     }
 
     @GetMapping
@@ -79,7 +82,7 @@ public class CatalogueListingController {
                 .filter(Product::isIsActive)
                 .toList();
         Map<UUID, ProductImage> primaryImages = catalogService.getPrimaryProductImages(
-                categoryProducts.stream().map(Product::getId).toList()
+                categoryProducts.stream().map(Product::getId).toList(), leadPhotos.getLeadPhotos()
         );
         var variantMapper = responseFactory.catalogueVariantMapper();
         List<Candidate> categoryCandidates = categoryProducts.stream()

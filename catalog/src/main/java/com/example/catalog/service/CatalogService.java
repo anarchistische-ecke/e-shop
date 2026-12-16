@@ -244,7 +244,7 @@ public class CatalogService {
         return images;
     }
 
-    public Map<UUID, ProductImage> getPrimaryProductImages(Collection<UUID> productIds) {
+    public Map<UUID, ProductImage> getPrimaryProductImages(Collection<UUID> productIds, Map<UUID, UUID> preferredImageIds) {
         if (productIds == null || productIds.isEmpty()) {
             return Map.of();
         }
@@ -252,7 +252,12 @@ public class CatalogService {
         imageRepository.findByProduct_IdInOrderByPositionAscCreatedAtDesc(productIds)
                 .forEach(image -> {
                     if (image.getProduct() != null && image.getProduct().getId() != null) {
-                        primaryByProduct.putIfAbsent(image.getProduct().getId(), image);
+                        UUID productId = image.getProduct().getId();
+                        if (Objects.equals(preferredImageIds.get(productId), image.getId())) {
+                            primaryByProduct.put(productId, image);
+                        } else {
+                            primaryByProduct.putIfAbsent(productId, image);
+                        }
                     }
                 });
         return primaryByProduct;

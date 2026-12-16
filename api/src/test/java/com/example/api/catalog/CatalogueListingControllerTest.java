@@ -41,7 +41,7 @@ class CatalogueListingControllerTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(
-                new CatalogueListingController(catalogService, responseFactory)
+                new CatalogueListingController(catalogService, responseFactory, new CatalogueLeadPhotoProperties())
         ).build();
     }
 
@@ -60,7 +60,7 @@ class CatalogueListingControllerTest {
         image.setId(UUID.randomUUID());
 
         when(catalogService.getProducts("kpb", null)).thenReturn(List.of(first, second));
-        when(catalogService.getPrimaryProductImages(List.of(first.getId(), second.getId())))
+        when(catalogService.getPrimaryProductImages(List.of(first.getId(), second.getId()), java.util.Map.of()))
                 .thenReturn(java.util.Map.of(first.getId(), image));
         when(catalogService.listAllInCategory()).thenReturn(List.of(category));
         when(catalogService.getBySlug("kpb")).thenReturn(java.util.Optional.of(category));
@@ -110,7 +110,7 @@ class CatalogueListingControllerTest {
         mismatched.addVariant(cheapInStock);
 
         when(catalogService.getProducts("kpb", null)).thenReturn(List.of(matching, mismatched));
-        when(catalogService.getPrimaryProductImages(any())).thenReturn(java.util.Map.of());
+        when(catalogService.getPrimaryProductImages(any(), any())).thenReturn(java.util.Map.of());
         when(catalogService.listAllInCategory()).thenReturn(List.of(category));
         when(catalogService.getBySlug("kpb")).thenReturn(java.util.Optional.of(category));
         when(responseFactory.catalogueVariantMapper()).thenReturn(this::variantResponse);
@@ -143,7 +143,7 @@ class CatalogueListingControllerTest {
         Product matching = product("Сатиновый комплект", "kazanova-set", kazanov, category, 320_000L, 5);
 
         when(catalogService.getProducts("kpb", null)).thenReturn(List.of(matching));
-        when(catalogService.getPrimaryProductImages(any())).thenReturn(java.util.Map.of());
+        when(catalogService.getPrimaryProductImages(any(), any())).thenReturn(java.util.Map.of());
         when(catalogService.listAllInCategory()).thenReturn(List.of(category));
         when(catalogService.getBySlug("kpb")).thenReturn(java.util.Optional.of(category));
         when(responseFactory.catalogueVariantMapper()).thenReturn(this::variantResponse);
