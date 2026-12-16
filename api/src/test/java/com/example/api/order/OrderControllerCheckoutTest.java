@@ -18,6 +18,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mail.MailSendException;
@@ -128,6 +129,8 @@ class OrderControllerCheckoutTest {
 
     @Test
     void checkoutReturnsAccountMetadataAndSendsMagicLink() {
+        String metrikaClientId = "1786560123456789012";
+        String yclid = "12345678901234567890";
         OrderService orderService = mock(OrderService.class);
         CustomerService customerService = mock(CustomerService.class);
         PaymentService paymentService = mock(PaymentService.class);
@@ -165,6 +168,8 @@ class OrderControllerCheckoutTest {
         )).thenReturn(customer);
         when(orderService.acquireCheckoutAttempt(eq("body-key-1"), anyString()))
                 .thenReturn(OrderService.CheckoutAttemptState.reserved());
+        ArgumentCaptor<OrderService.AnalyticsAttribution> attributionCaptor =
+                ArgumentCaptor.forClass(OrderService.AnalyticsAttribution.class);
         when(orderService.createOrderFromCartAndCompleteCheckoutAttempt(
                 eq("body-key-1"),
                 anyString(),
@@ -173,7 +178,7 @@ class OrderControllerCheckoutTest {
                 eq("customer@example.test"),
                 isNull(),
                 any(OrderService.ContactSpec.class),
-                isNull()
+                attributionCaptor.capture()
         )).thenReturn(order);
         when(paymentService.createYooKassaPayment(
                 eq(orderId),
@@ -200,7 +205,10 @@ class OrderControllerCheckoutTest {
                         "https://yug-postel.ru/order/{token}",
                         "REDIRECT",
                         false,
-                        null,
+                        new OrderController.AnalyticsAttributionRequest(
+                                metrikaClientId, null, yclid, Map.of("utm_term", "+79990000000"),
+                                null, null, null, null, null, null, null, null
+                        ),
                         "https://yug-postel.ru/account?order={orderId}#orders",
                         new OrderController.AddressPartsRequest("350000", "Krasnodar", "Street 1", "Flat 2"),
                         "body-key-1"
@@ -215,6 +223,11 @@ class OrderControllerCheckoutTest {
         assertThat(response.getBody().account().status()).isEqualTo(OrderController.CheckoutAccountStatus.MAGIC_LINK_SENT);
         assertThat(response.getBody().account().redirectPath()).isEqualTo("/account?order=" + orderId + "#orders");
         assertThat(response.getBody().account().email()).isEqualTo("customer@example.test");
+        OrderService.AnalyticsAttribution attribution = attributionCaptor.getValue();
+        assertThat(attribution.metrikaClientId()).isEqualTo(metrikaClientId);
+        assertThat(attribution.yclid()).isEqualTo(yclid);
+        assertThat(attribution.utmTerm()).isEmpty();
+        assertThat(attribution.payloadJson()).contains(metrikaClientId, yclid).doesNotContain("+79990000000");
         verify(customerService).applyCheckoutContact(
                 eq(customer),
                 eq("Customer"),
