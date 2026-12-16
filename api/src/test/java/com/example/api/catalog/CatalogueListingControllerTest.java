@@ -160,6 +160,36 @@ class CatalogueListingControllerTest {
                 .andExpect(jsonPath("$.items[0].badges[0]").value("in_stock"));
     }
 
+    @Test
+    void recommendedOrderAvoidsConsecutiveSameCollectionForParenthesizedColors() throws Exception {
+        Category category = new Category("КПБ", "", "kpb", null);
+        category.setId(UUID.randomUUID());
+        category.setFullPath("kpb");
+        Brand brand = new Brand("Cozy", "", "cozy");
+        brand.setId(UUID.randomUUID());
+
+        Product first = product("Blamange (жемчуг) ЕВРО", "blamange-zhemchug", brand, category, 320_000L, 7);
+        Product second = product("Blamange (капучино)", "blamange-kapuchino", brand, category, 320_000L, 7);
+        Product third = product("Corsica Village", "corsica-village", brand, category, 320_000L, 7);
+
+        when(catalogService.getProducts("kpb", null)).thenReturn(List.of(first, second, third));
+        when(catalogService.getPrimaryProductImages(any(), any())).thenReturn(java.util.Map.of());
+        when(catalogService.listAllInCategory()).thenReturn(List.of(category));
+        when(catalogService.getBySlug("kpb")).thenReturn(java.util.Optional.of(category));
+        when(responseFactory.catalogueVariantMapper()).thenReturn(this::variantResponse);
+        when(responseFactory.deserializeSpecifications(any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/catalogue/listing")
+                        .param("category", "kpb")
+                        .param("page", "0")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].name").value("Blamange (жемчуг) ЕВРО"))
+                .andExpect(jsonPath("$.items[1].name").value("Corsica Village"))
+                .andExpect(jsonPath("$.items[2].name").value("Blamange (капучино)"));
+    }
+
     private ProductVariant variant(String name, long amount, int stock) {
         ProductVariant variant = new ProductVariant(
                 name,

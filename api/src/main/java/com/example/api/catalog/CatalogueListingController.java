@@ -289,8 +289,11 @@ public class CatalogueListingController {
         // Give each collection one position before its other colours compete again.
         List<Candidate> diverse = candidates.stream()
                 .map(candidate -> {
+                    String name = Objects.toString(candidate.product().getName(), "").strip();
+                    int parenthetical = name.indexOf('(');
+                    String collectionName = parenthetical > 0 ? name.substring(0, parenthetical) : name;
                     String family = (candidate.stock() > 0 ? "available " : "sold-out ")
-                            + normalize(candidate.product().getName()).replaceAll("^коллекция ", "")
+                            + normalize(collectionName).replaceAll("^коллекция ", "")
                                     .replaceAll("^(\\S+\\s+\\S+).*$", "$1");
                     return new BrowsePlacement(candidate, familyPositions.merge(family, 1, Integer::sum));
                 })
