@@ -1,6 +1,8 @@
 package com.example.api.admincms;
 
 import com.example.api.catalog.DirectusBridgeSecurity;
+import com.example.api.admincms.DirectusAdminModels.PromoCodeView;
+import com.example.api.notification.NotificationOrchestrator;
 import com.example.catalog.repository.ProductRepository;
 import com.example.catalog.repository.ProductVariantRepository;
 import com.example.catalog.service.CatalogService;
@@ -16,16 +18,20 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -62,6 +68,8 @@ class DirectusAdminServiceOrderWorkflowTest {
     private CatalogService catalogService;
     @Mock
     private InventoryService inventoryService;
+    @Mock
+    private NotificationOrchestrator notificationOrchestrator;
 
     private DirectusAdminService service;
 
@@ -83,8 +91,50 @@ class DirectusAdminServiceOrderWorkflowTest {
                 variantRepository,
                 catalogService,
                 inventoryService,
-                new ObjectMapper()
+                new ObjectMapper(),
+                null,
+                notificationOrchestrator,
+                null
         );
+    }
+
+    @Test
+    void listPromoCodesReturnsPaidAndHeldCountsInListOrder() {
+        PromoCode held = promoCode("HELD", 4);
+        PromoCode available = promoCode("AVAILABLE", 1);
+        PromoCodeRepository.ActiveHoldCount count = mock(PromoCodeRepository.ActiveHoldCount.class);
+        when(count.getPromoCodeId()).thenReturn(held.getId());
+        when(count.getActiveHoldCount()).thenReturn(2L);
+        when(promoCodeRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")))
+                .thenReturn(List.of(held, available));
+        when(promoCodeRepository.countActiveHoldsByPromoCode()).thenReturn(List.of(count));
+
+        assertThat(service.listPromoCodes())
+                .extracting(PromoCodeView::code, PromoCodeView::redemptionCount, PromoCodeView::activeHoldCount)
+                .containsExactly(tuple("HELD", 4, 2L), tuple("AVAILABLE", 1, 0L));
+        verify(promoCodeRepository).countActiveHoldsByPromoCode();
+        verify(promoCodeRepository, never()).countActiveHolds(any());
+    }
+
+    @Test
+    void getPromoCodeReturnsItsActiveHoldCount() {
+        PromoCode promo = promoCode("HELD", 4);
+        when(promoCodeRepository.findById(promo.getId())).thenReturn(Optional.of(promo));
+        when(promoCodeRepository.countActiveHolds(promo.getId())).thenReturn(2L);
+
+        PromoCodeView view = service.getPromoCode(promo.getId());
+
+        assertThat(view.redemptionCount()).isEqualTo(4);
+        assertThat(view.activeHoldCount()).isEqualTo(2);
+        verify(promoCodeRepository, never()).countActiveHoldsByPromoCode();
+    }
+
+    private static PromoCode promoCode(String code, int redemptionCount) {
+        PromoCode promoCode = new PromoCode();
+        promoCode.setId(UUID.randomUUID());
+        promoCode.setCode(code);
+        promoCode.setRedemptionCount(redemptionCount);
+        return promoCode;
     }
 
     @Test
@@ -252,18 +302,26 @@ class DirectusAdminServiceOrderWorkflowTest {
     void updateOrderStatus_acceptsCompletedAsReceivedAlias() {
         UUID orderId = UUID.randomUUID();
         Order before = order(orderId, "SHIPPED", "manager@example.test", "manager-user-1", "manager@example.test");
-        Order updated = order(orderId, "RECEIVED", "manager@example.test", "manager-user-1", "manager@example.test");
         DirectusBridgeSecurity.DirectusBridgePrincipal principal = managerPrincipal("manager-user-1", "manager@example.test");
 
         when(orderService.findById(orderId)).thenReturn(before);
         when(roleGuard.isManager(principal)).thenReturn(true);
-        when(orderService.updateOrderStatus(orderId, "RECEIVED")).thenReturn(updated);
+        when(orderService.updateOrderStatus(orderId, "RECEIVED")).thenAnswer(invocation -> {
+            before.setStatus("RECEIVED");
+            return before;
+        });
         when(orderStatusHistoryRepository.findByOrderIdOrderByCreatedAtAsc(orderId)).thenReturn(List.of());
 
         DirectusAdminModels.OrderDetail detail = service.updateOrderStatus(orderId, "completed", null, principal);
 
         assertThat(detail.order().getStatus()).isEqualTo("RECEIVED");
         verify(orderService).updateOrderStatus(orderId, "RECEIVED");
+        ArgumentCaptor<OrderStatusHistory> eventCaptor = ArgumentCaptor.forClass(OrderStatusHistory.class);
+        verify(orderStatusHistoryRepository).save(eventCaptor.capture());
+        OrderStatusHistory event = eventCaptor.getValue();
+        assertThat(event.getPreviousStatus()).isEqualTo("SHIPPED");
+        assertThat(event.getNextStatus()).isEqualTo("RECEIVED");
+        verify(notificationOrchestrator).orderStatusChanged(before, "SHIPPED");
     }
 
     @Test

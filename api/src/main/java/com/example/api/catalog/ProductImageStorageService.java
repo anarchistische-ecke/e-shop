@@ -1,6 +1,9 @@
 package com.example.api.catalog;
 
 import com.example.api.catalog.media.MediaObjectStorageService;
+import com.example.catalog.domain.ProductImage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -13,11 +16,13 @@ import software.amazon.awssdk.services.s3.model.ObjectCannedACL;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
 @Service
 public class ProductImageStorageService {
+    private static final Logger log = LoggerFactory.getLogger(ProductImageStorageService.class);
     private static final String DEFAULT_PUBLIC_BASE_URL = "https://storage.yandexcloud.net";
 
     private final S3Client s3Client;
@@ -82,6 +87,17 @@ public class ProductImageStorageService {
             return;
         }
         mediaObjectStorageService.deleteOriginalAndDerivatives(objectKey);
+    }
+
+    public void deleteAfterProductRemoval(List<ProductImage> images) {
+        for (ProductImage image : images) {
+            String objectKey = image.getObjectKey();
+            try {
+                delete(objectKey);
+            } catch (RuntimeException error) {
+                log.warn("Storage cleanup failed for removed product image {}", objectKey, error);
+            }
+        }
     }
 
     private String extractExtension(String filename) {

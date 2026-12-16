@@ -62,4 +62,15 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
                              @Param("managerEmail") String managerEmail,
                              @Param("managerDirectusUserId") String managerDirectusUserId,
                              @Param("managerClaimedAt") OffsetDateTime managerClaimedAt);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            UPDATE customer_order
+            SET promo_code_hold_active = false
+            WHERE id = :orderId
+              AND promo_code_hold_active = true
+            """, nativeQuery = true)
+    int releasePromoCodeHold(@Param("orderId") UUID orderId);
+
+    boolean existsByIdAndAppliedCartDiscountType(UUID id, String appliedCartDiscountType);
 }

@@ -28,7 +28,7 @@ The storefront conversion and server-confirmed purchase tracking contract is doc
 | Variable | Scope | Example | Notes |
 | --- | --- | --- | --- |
 | `DIRECTUS_BASE_URL` | backend | `http://localhost:8055` | Base URL for the Directus instance the backend should call. |
-| `DIRECTUS_PUBLIC_URL` | backend + Directus | `https://cms.example.com` | Browser-reachable Directus origin used when backend CMS payloads emit `/assets/{id}` media URLs. If `DIRECTUS_BASE_URL` is private/internal, this must still be public. |
+| `DIRECTUS_PUBLIC_URL` | backend + Directus | `https://cms.example.com` | Browser-reachable origin for published-media and native Studio asset URLs. If `DIRECTUS_BASE_URL` is private, this must still be browser-reachable. |
 | `DIRECTUS_STATIC_TOKEN` | backend | unset in repo | Scoped, server-side token for published CMS reads and media metadata enrichment (`/files` width/height/type lookup). It has no Directus app access and no draft access. Keep it in local/prod env only. Never commit it. |
 | `DIRECTUS_PREVIEW_TOKEN` | backend | unset in repo | Separate scoped, server-side token for draft/content-version reads after a signed preview claim is validated. It has no Directus app access and is never exposed to browser code. Never reuse the published reader token. |
 | `CMS_PREVIEW_SECRET` | backend + Directus | unset in repo | HMAC secret for short-lived preview claims. Use at least 32 random characters and keep the same value in Directus and backend secrets. |
@@ -215,9 +215,9 @@ The local Directus stack is configured to use an S3-compatible storage adapter i
 - `STORAGE_S3_DRIVER=s3`
 - `STORAGE_S3_*` variables for bucket, credentials, region, endpoint, and path-style access
 
-For local development, the S3-compatible provider is MinIO inside `eshop/directus/docker-compose.yml`. The `storage-init` service creates the bucket automatically and makes it downloadable for smoke-testing.
+For local development, the S3-compatible provider is MinIO inside `eshop/directus/docker-compose.yml`. The `storage-init` service limits anonymous reads to commerce keys under `products/`, `categories/`, and their counterparts under `MEDIA_DERIVATIVES_PATH_PREFIX` (default `media`). CMS originals and pending uploads require signed storage access. Recreate `storage-init` to replace an older local bucket-wide download policy.
 
-For production, keep the same Directus storage adapter but point it at Yandex Object Storage with a dedicated Directus bucket, not the backend commerce bucket.
+For production, point the Directus storage adapter at a dedicated private CMS bucket in Yandex Object Storage. Disable anonymous bucket and object reads and use Directus's signed storage access. Before enabling the published-media route, verify anonymous GET and HEAD are denied for a CMS object through every raw storage and CDN origin. An anonymously readable raw object can bypass publication checks.
 
 Recommended production values:
 
@@ -232,18 +232,92 @@ Recommended production values:
 | `STORAGE_S3_ENDPOINT` | `https://storage.yandexcloud.net` | Official Yandex Object Storage S3 endpoint. |
 | `STORAGE_S3_FORCE_PATH_STYLE` | deployment-specific | Keep `true` for local MinIO. Validate the required setting for Yandex Object Storage during production deployment. |
 
-If you want raw bucket URLs in production, Yandex Object Storage documents both the base endpoint `https://storage.yandexcloud.net` and DNS-style bucket hostnames such as `https://<bucket>.storage.yandexcloud.net/<key>`. Choose the exact access style during deployment based on your bucket naming and access policy.
-
 ## Public Asset URL Strategy
 
-Use one canonical browser-facing asset strategy for CMS content:
+Public site settings, page, and storefront collection payloads use
+`DIRECTUS_PUBLIC_URL/storefront-ops-bridge/published-media/{id}` for the default
+Open Graph image, page SEO image, desktop and mobile section images, and section
+item images, as well as curated collection SEO, desktop hero, and mobile hero
+images. Directus checks current publication status on each request. Section
+images require both a published section and page. Item images require a published
+item, section, and page. A curated collection reference requires a published
+collection. An image remains accessible while any qualifying published
+reference exists.
 
-- backend CMS payloads should emit `DIRECTUS_PUBLIC_URL/assets/{id}` URLs
-- `DIRECTUS_BASE_URL` is the backend-to-Directus upstream origin and may be private or internal
-- `DIRECTUS_STORAGE_PUBLIC_BASE_URL` is optional for storage smoke checks or low-level debugging and should not be treated as the normal storefront media URL source
-- place a CDN or reverse proxy in front of `DIRECTUS_PUBLIC_URL/assets/*` in production and let it respect the `Cache-Control`/`Last-Modified` headers Directus returns for `/assets`
+Published product and category overlays use the same route for SEO, desktop
+and mobile hero images, desktop and mobile block images, and block item images.
+A block must belong to the exact published overlay by owner kind and slug. Its
+items also need published status. For these references, Directus asks the Java
+API to confirm that at least one current owner exists and is active, using the
+configured bridge token and backend URL. A cached storefront payload therefore
+cannot keep serving the bytes after the last owner's deactivation.
 
-This keeps the storefront media contract stable even when the backend reaches Directus over a different network path than the browser does.
+With Marketing V2 enabled in Directus and Java, the same route serves desktop
+and mobile banner images. A banner linked to a page requires a published
+`page_section_banners` record, a published banner-rendering section, and a
+published page. Sections of type `banner_group` and legacy `image_banner` can
+render these links. A campaign creative requires a published campaign and
+banner. Each banner and campaign window includes its start and excludes its
+end. An empty start or end leaves that side of the window open.
+
+Content-only campaigns qualify directly from Directus publication state. For a
+promotion- or promo-code-linked campaign, Directus sends the exact image UUID
+and up to 32 current creative, campaign, link-type, and definition references
+to the Java API at `/internal/directus/content/campaign-media/eligible`. The
+token-protected verifier compares those references with its content read and
+rechecks the linked definition using the storefront campaign's current
+availability rule. A stale definition ID cannot authorize a different
+reference. Cart thresholds, redemption limits, and payment rules continue to
+apply when a shopper uses an offer. The public media route returns 404 when no
+qualifying reference remains, or 503 if the required verifier is unavailable.
+
+The route supports GET and HEAD for original PNG, JPEG, GIF, WebP, and AVIF files
+up to 20 MiB. For AVIF, the gateway checks for an AVIF major or compatible brand
+in a complete file-type box within the first 4 KiB, alongside the declared MIME
+type. Responsive layouts choose among the uploaded originals. GET sends complete
+representations and HEAD sends headers only. The route ignores range and
+conditional headers, rejects query parameters, and returns
+`Cache-Control: no-store`. Configure any CDN or reverse proxy to honor this
+header so an old payload cannot keep serving bytes after the last qualifying
+reference is unpublished or removed.
+
+Authenticated Studio keeps its native `/assets/{id}` URLs. The signed storefront
+preview uses same-origin `/__cms-preview/media/{id}` URLs. The storefront passes
+the short-lived preview session to the Java API, which checks that the current
+preview record and version reference the exact file before retrieving the private
+original with its server-side Directus preview reader. These responses use
+`Cache-Control: private, no-store`.
+
+Keep anonymous Directus file permissions restricted and the native CMS storage
+bucket private so that asset bytes are reachable only through authorized routes.
+`DIRECTUS_BASE_URL` can stay on the internal network.
+
+### Rolling out the published-media route
+
+1. Deploy the Directus extension, storefront SSR and Java API as a coordinated
+   change. Make the public gateway and storefront preview proxy available before
+   the API starts emitting the new URLs. Confirm the native CMS bucket and
+   anonymous `/assets` permissions stay private.
+2. Once the coordinated revisions are healthy, invalidate affected CMS DTOs
+   through `POST /admin/content/cache/invalidate`. The `site_settings`, `page`,
+   and `collection` scopes refresh specific content. Use `all` for the
+   migration if old URLs span several keys, including stale Redis copies.
+3. Purge affected storefront SSR and CDN document caches if they hold older
+   markup. Verify an anonymous storefront page uses the gateway URL and that
+   removing the last qualifying fixture reference makes the same GET and
+   HEAD URLs return 404 immediately. Older markup can retain a link, but the
+   gateway rechecks the reference before serving any bytes.
+
+When using the [storefront Nginx template](../ops/nginx/yug-postel.ru.conf.example),
+the public storefront image policy permits `https://cms.yug-postel.ru`, and only
+`/__cms-preview/view` accepts that origin as an iframe parent. Keep the CDN from
+adding a second restrictive frame policy on the preview document. The Studio
+shell also needs its configured storefront origin in `frame-src`.
+
+Run `bash scripts/tests/storefront-nginx-preview.test.sh` with the
+`nginx:1.28-alpine` Docker image available locally to check the template in an
+isolated container. After deployment, verify the effective headers at the public
+edge and open an existing authorized CMS preview in Studio.
 
 ## Directus SSO Production Variables
 
@@ -378,7 +452,7 @@ Current behavior:
 - Returns `404 CONTENT_NOT_FOUND` when a published page slug does not exist
 - Keeps CMS tokens and Redis-backed caching server-side, not in the browser
 - Maintains a stale published-content fallback tier in Redis so expired CMS entries can survive short Directus outages
-- Emits media asset URLs from `DIRECTUS_PUBLIC_URL/assets/{id}` so browser-facing content does not depend on the backend’s internal Directus origin
+- Emits published-media gateway URLs from `DIRECTUS_PUBLIC_URL` for supported public CMS images and same-origin URLs for signed storefront preview images
 - Emits `Cache-Control` on public `/content/*` responses using `DIRECTUS_RESPONSE_CACHE_*` and marks preview routes `private, no-store`
 - Uses these cache keys by default: `cms:content:site-settings`, `cms:content:navigation:all`, `cms:content:navigation:<placement>`, `cms:content:page:<slug>`, `cms:content:collection:<key>`
 - Supports admin-only manual invalidation through `POST /admin/content/cache/invalidate`
@@ -405,3 +479,5 @@ For the CMS rollout, do not change backend CORS just because Directus exists. On
 - Keep backend Directus tokens only in deployment env files or secret storage.
 - If public storefront reads can be served by Directus public permissions, leave both token variables empty.
 - Local YooKassa test-contour credentials are also secrets: keep `YOOKASSA_SECRET_KEY` only in ignored local env files or CI secrets. The dev profile defaults to the test shop id `1348143`, keeps `YOOKASSA_ENABLED=false`, and never enables YooKassa without an explicit env override.
+
+`YooKassaLiveSmokeTest` requires `RUN_YOOKASSA_LIVE_TESTS=true` and explicit `YOOKASSA_SHOP_ID` and `YOOKASSA_SECRET_KEY` for a test shop. Before creating a payment, it uses the same credentials to read `/me` and checks the account ID and `test: true`. The default base URL is the official YooKassa API. A numeric HTTP loopback override supports local test fixtures.

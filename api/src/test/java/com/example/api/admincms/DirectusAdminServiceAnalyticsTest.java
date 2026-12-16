@@ -163,6 +163,22 @@ class DirectusAdminServiceAnalyticsTest {
     }
 
     @Test
+    void recordManagerPaymentLink_keepsNewUnsentLinkCreated() {
+        UUID orderId = UUID.randomUUID();
+        Order order = order(orderId, "keycloak-subject-1", "PENDING", 10_000);
+        when(managerPaymentLinkRepository.findFirstByOrderIdOrderByCreatedAtDesc(orderId))
+                .thenReturn(Optional.empty());
+
+        service.recordManagerPaymentLink(order, "keycloak-subject-1", "manager@example.test", false);
+
+        ArgumentCaptor<ManagerPaymentLink> captor = ArgumentCaptor.forClass(ManagerPaymentLink.class);
+        verify(managerPaymentLinkRepository).save(captor.capture());
+        assertThat(captor.getValue().getOrderId()).isEqualTo(orderId);
+        assertThat(captor.getValue().getStatus()).isEqualTo("CREATED");
+        assertThat(captor.getValue().getSentAt()).isNull();
+    }
+
+    @Test
     void recordManagerPaymentLink_reusesExistingOrderLinkAndMarksSent() {
         UUID orderId = UUID.randomUUID();
         Order order = order(orderId, "keycloak-subject-1", "PENDING", 10_000);

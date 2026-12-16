@@ -19,6 +19,7 @@ import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 @Component
 public class DirectusMarketingClient {
@@ -60,8 +61,21 @@ public class DirectusMarketingClient {
     }
 
     public List<DirectusCampaign> fetchPublishedCampaigns() {
+        return fetchPublishedCampaigns(List.of());
+    }
+
+    public List<DirectusCampaign> fetchPublishedCampaignsByIds(Collection<Integer> ids) {
+        return ids.isEmpty() ? List.of() : fetchPublishedCampaigns(ids);
+    }
+
+    private List<DirectusCampaign> fetchPublishedCampaigns(Collection<Integer> ids) {
         MultiValueMap<String, String> query = new LinkedMultiValueMap<>();
         query.add("filter[status][_eq]", "published");
+        if (!ids.isEmpty()) {
+            query.add("filter[id][_in]", ids.stream().map(String::valueOf).reduce(
+                    (left, right) -> left + "," + right
+            ).orElseThrow());
+        }
         query.add("sort", "-priority,sort,id");
         query.add("limit", "-1");
         query.add("fields", String.join(",",
@@ -71,6 +85,18 @@ public class DirectusMarketingClient {
                 "storefront_collection.key", "storefront_collection.title", "storefront_collection.status"
         ));
         return fetchItems("campaigns", "campaign", query, CAMPAIGNS);
+    }
+
+    public List<DirectusCreative> fetchPublishedCreativesForMedia(UUID mediaId, int limit) {
+        MultiValueMap<String, String> query = new LinkedMultiValueMap<>();
+        query.add("filter[status][_eq]", "published");
+        query.add("filter[campaign][_nnull]", "true");
+        query.add("filter[_or][0][image][_eq]", mediaId.toString());
+        query.add("filter[_or][1][mobile_image][_eq]", mediaId.toString());
+        query.add("sort", "id");
+        query.add("limit", String.valueOf(limit));
+        query.add("fields", "id,campaign,status,image,mobile_image,active_from,active_to");
+        return fetchItems("campaign_media_creatives", "banner", query, CREATIVES);
     }
 
     public List<DirectusCreative> fetchPublishedCreatives(Collection<Integer> campaignIds, String placement) {

@@ -17,6 +17,7 @@ import com.example.order.repository.OrderRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -37,6 +38,18 @@ public class OrderService {
     private final InventoryService inventoryService;
     private final ProductVariantRepository variantRepository;
     private final OrderCheckoutAttemptRepository checkoutAttemptRepository;
+    @Nullable
+    private final PromoCodeReservation promoCodeReservation;
+
+    public OrderService(OrderRepository orderRepository,
+                        OrderItemRepository orderItemRepository,
+                        CartService cartService,
+                        InventoryService inventoryService,
+                        ProductVariantRepository variantRepository,
+                        OrderCheckoutAttemptRepository checkoutAttemptRepository) {
+        this(orderRepository, orderItemRepository, cartService, inventoryService, variantRepository,
+                checkoutAttemptRepository, null);
+    }
 
     @Autowired
     public OrderService(OrderRepository orderRepository,
@@ -44,13 +57,15 @@ public class OrderService {
                         CartService cartService,
                         InventoryService inventoryService,
                         ProductVariantRepository variantRepository,
-                        OrderCheckoutAttemptRepository checkoutAttemptRepository) {
+                        OrderCheckoutAttemptRepository checkoutAttemptRepository,
+                        @Nullable PromoCodeReservation promoCodeReservation) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.cartService = cartService;
         this.inventoryService = inventoryService;
         this.variantRepository = variantRepository;
         this.checkoutAttemptRepository = checkoutAttemptRepository;
+        this.promoCodeReservation = promoCodeReservation;
     }
 
     public Order createOrderFromCart(UUID cartId) {
@@ -82,11 +97,19 @@ public class OrderService {
                                      String managerSubject,
                                      ContactSpec contactSpec,
                                      AnalyticsAttribution analyticsAttribution) {
-        Cart cart = cartService.getCartById(cartId);
+        Cart cart = promoCodeReservation != null ? cartService.getCartForCheckout(cartId) : cartService.getCartById(cartId);
         if (cart.getItems() == null || cart.getItems().isEmpty()) {
             throw new IllegalArgumentException("Cart is empty");
         }
-        CartPricingSummary pricing = cartService.calculateCartPricing(cartId);
+        UUID lockedPromoCodeId = promoCodeReservation != null && StringUtils.hasText(cart.getPromoCode())
+                ? promoCodeReservation.lockForPricing(cart.getPromoCode())
+                : null;
+        CartPricingSummary pricing = promoCodeReservation != null
+                ? cartService.calculateCheckoutPricing(cart)
+                : cartService.calculateCartPricing(cartId);
+        if (StringUtils.hasText(cart.getPromoCode()) && "LIMIT_REACHED".equals(pricing.promoCodeStatus())) {
+            throw new PromoCodeLimitReachedException();
+        }
         String currency = pricing.finalTotal().getCurrency();
         Money totalMoney = pricing.finalTotal();
         String baseKey = "order-cart-" + cartId;
@@ -99,6 +122,13 @@ public class OrderService {
         }
         Order order = new Order(customerId, "PENDING", totalMoney);
         applyPricingSummary(order, pricing);
+        if (promoCodeReservation != null && "PROMO_CODE".equals(pricing.appliedCartDiscountType())) {
+            if (lockedPromoCodeId == null) {
+                throw new IllegalStateException("Applied promo code could not be reserved");
+            }
+            order.setAppliedPromoCodeId(lockedPromoCodeId);
+            order.setPromoCodeHoldActive(true);
+        }
         order.setReceiptEmail(receiptEmail);
         if (contactSpec != null) {
             order.setContactName(contactSpec.customerName());
@@ -226,6 +256,9 @@ public class OrderService {
         Order order = orderRepository.findWithItemsById(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderId));
         String normalizedStatus = normalizeStatusAlias(status);
+        if (promoCodeReservation != null) {
+            promoCodeReservation.beforeOrderStatusChange(order, normalizedStatus);
+        }
         String previousStatus = order.getStatus();
         order.setStatus(normalizedStatus);
         order = orderRepository.save(order);
@@ -392,7 +425,7 @@ public class OrderService {
         }
         assertCheckoutAttemptHash(attempt, requestHash);
         if (attempt.getOrderId() == null) {
-            checkoutAttemptRepository.deleteByKeyValueAndOrderIdIsNull(keyValue);
+            checkoutAttemptRepository.deleteUnboundAttempt(attempt.getId(), requestHash);
         }
     }
 

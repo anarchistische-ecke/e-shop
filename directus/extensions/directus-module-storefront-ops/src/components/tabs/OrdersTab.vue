@@ -9,71 +9,57 @@
       <div class="pane-header">
         <div>
           <h2>Заказы</h2>
-          <p>{{ orderState.items.length }} записей</p>
+          <p>Записей: {{ orderState.items.length }}</p>
         </div>
-        <button class="button button-secondary" type="button" :disabled="isTabLoading('orders')" @click="loadOrders({ notify: true })">
+      </div>
+
+      <form class="order-search" @submit.prevent="loadOrders({ notify: true })">
+        <label class="search-field">
+          <span>Поиск заказов</span>
+          <input v-model.trim="orderState.query" type="search" placeholder="ID, email или токен заказа" />
+        </label>
+        <button class="button button-secondary" type="submit" :disabled="isTabLoading('orders')">
           Найти
         </button>
-      </div>
+      </form>
 
-      <label class="search-field">
-        <span>Поиск</span>
-        <input v-model.trim="orderState.query" type="search" placeholder="ID, email, токен" @keyup.enter="loadOrders" />
-      </label>
-
-      <div class="form-grid">
-        <label class="ops-field">
-          <span>Статус</span>
-          <input v-model.trim="orderState.status" type="text" placeholder="PENDING, PAID" @keyup.enter="loadOrders" />
-        </label>
-        <label class="ops-field">
-          <span>Менеджер</span>
-          <input v-model.trim="orderState.manager" type="text" @keyup.enter="loadOrders" />
-        </label>
-        <label v-if="roleKind === 'admin'" class="ops-field">
-          <span>Архив</span>
-          <select v-model="orderState.archived" @change="loadOrders">
-            <option value="all">Все заказы</option>
-            <option value="active">Только активные</option>
-            <option value="archived">Только архив</option>
-          </select>
-        </label>
-        <label class="ops-field">
-          <span>С</span>
-          <input v-model="orderState.from" type="datetime-local" @keyup.enter="loadOrders" />
-        </label>
-        <label class="ops-field">
-          <span>По</span>
-          <input v-model="orderState.to" type="datetime-local" @keyup.enter="loadOrders" />
-        </label>
-      </div>
-
-      <section v-if="canViewActivePromotions" class="section-block section-block-compact">
-        <div class="section-head">
-          <div>
-            <h3>Активные акции</h3>
-            <p>{{ activePromotionState.items.length }} доступно для менеджера</p>
-          </div>
-          <button class="button button-secondary" type="button" :disabled="loading.activePromotions" @click="loadActivePromotions({ notify: true })">
-            Обновить
+      <details class="order-disclosure">
+        <summary>
+          Фильтры
+          <span v-if="orderState.status || orderState.manager || orderState.from || orderState.to || orderState.archived !== 'all'">
+            · заданы
+          </span>
+        </summary>
+        <form class="form-grid" @submit.prevent="loadOrders({ notify: true })">
+          <label class="ops-field">
+            <span>Статус</span>
+            <input v-model.trim="orderState.status" type="text" placeholder="PENDING, PAID" />
+          </label>
+          <label class="ops-field">
+            <span>Менеджер</span>
+            <input v-model.trim="orderState.manager" type="text" />
+          </label>
+          <label v-if="roleKind === 'admin'" class="ops-field">
+            <span>Архив</span>
+            <select v-model="orderState.archived" @change="loadOrders">
+              <option value="all">Все заказы</option>
+              <option value="active">Только активные</option>
+              <option value="archived">Только архив</option>
+            </select>
+          </label>
+          <label class="ops-field">
+            <span>Дата заказа с</span>
+            <input v-model="orderState.from" type="datetime-local" />
+          </label>
+          <label class="ops-field">
+            <span>Дата заказа по</span>
+            <input v-model="orderState.to" type="datetime-local" />
+          </label>
+          <button class="button button-secondary" type="submit" :disabled="isTabLoading('orders')">
+            Применить фильтры
           </button>
-        </div>
-        <div v-if="loading.activePromotions" class="empty-inline">Загружаю акции.</div>
-        <div v-else-if="!activePromotionState.items.length" class="empty-inline">Активных акций сейчас нет.</div>
-        <div v-else class="card-list card-list-compact">
-          <article v-for="promotion in activePromotionState.items" :key="promotion.id" class="list-card">
-            <div class="list-card-head">
-              <strong>{{ promotion.name }}</strong>
-              <span class="pill pill-positive">{{ promotion.type }}</span>
-            </div>
-            <div class="list-card-meta">
-              <span v-if="promotion.salePriceAmount">Цена {{ formatMinorMoney(promotion.salePriceAmount, promotion.currency) }}</span>
-              <span v-if="promotion.discountPercent">{{ promotion.discountPercent }}%</span>
-              <span v-if="promotion.thresholdAmount">от {{ formatMinorMoney(promotion.thresholdAmount, promotion.currency) }}</span>
-            </div>
-          </article>
-        </div>
-      </section>
+        </form>
+      </details>
 
       <div v-if="isTabLoading('orders')" class="empty-state">
         <strong>Загружаю заказы</strong>
@@ -106,6 +92,30 @@
           </div>
         </button>
       </div>
+
+      <details v-if="canViewActivePromotions" class="order-disclosure">
+        <summary>Активные акции ({{ activePromotionState.items.length }})</summary>
+        <div class="section-block section-block-compact">
+          <button class="button button-secondary" type="button" :disabled="loading.activePromotions" @click="loadActivePromotions({ notify: true })">
+            Обновить акции
+          </button>
+          <div v-if="loading.activePromotions" class="empty-inline">Загружаю акции.</div>
+          <div v-else-if="!activePromotionState.items.length" class="empty-inline">Активных акций сейчас нет.</div>
+          <div v-else class="card-list card-list-compact">
+            <article v-for="promotion in activePromotionState.items" :key="promotion.id" class="list-card">
+              <div class="list-card-head">
+                <strong>{{ promotion.name }}</strong>
+                <span class="pill pill-positive">{{ promotion.type }}</span>
+              </div>
+              <div class="list-card-meta">
+                <span v-if="promotion.salePriceAmount">Цена {{ formatMinorMoney(promotion.salePriceAmount, promotion.currency) }}</span>
+                <span v-if="promotion.discountPercent">{{ promotion.discountPercent }}%</span>
+                <span v-if="promotion.thresholdAmount">от {{ formatMinorMoney(promotion.thresholdAmount, promotion.currency) }}</span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </details>
     </template>
 
     <template #detail>
@@ -146,7 +156,7 @@
               :disabled="isSubmitting"
               @click="archiveOrder"
             >
-              Удалить заказ
+              В архив
             </button>
             <button
               v-if="canRestoreSelectedOrder"
@@ -467,3 +477,24 @@ import { STOREFRONT_OPS_TAB_PROP_KEYS } from '../../storefront-ops-tab-props.js'
 
 defineProps(STOREFRONT_OPS_TAB_PROP_KEYS);
 </script>
+
+<style scoped>
+.order-search {
+  align-items: end;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.order-disclosure > summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-block-size: 44px;
+  padding: 12px 4px;
+}
+
+.order-disclosure > summary:focus-visible {
+  outline: 2px solid var(--theme--primary);
+  outline-offset: -2px;
+}
+</style>

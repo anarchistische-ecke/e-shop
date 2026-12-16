@@ -235,6 +235,7 @@ const homeItems = [
   {
     id: 'hero-featured-product',
     page_section: 'section-hero',
+    migration_key: 'home:fixture:hero-featured-product',
     status: 'published',
     reference_kind: 'product_slug',
     reference_key: productSummaries[0].slug,
@@ -277,9 +278,50 @@ for (const viewport of VIEWPORTS) {
       await page.evaluate(() => localStorage.removeItem('storefront-ops.workspace-state')).catch(() => null);
     });
 
-    test('section menu stays in one scrollable carousel row', async ({ page }) => {
+    test('navigation exposes the correct control and reaches the last section', async ({ page }) => {
       await openStorefrontOps(page, 'tab=home');
-      await expectSectionTabCarousel(page);
+
+      if (viewport.width >= 1024) {
+        const nav = page.getByRole('navigation', { name: 'Разделы управления витриной' });
+        await expect(nav).toBeVisible();
+        await expect(nav.getByRole('button', { name: 'Алерты', exact: true })).toBeInViewport();
+        const homeButton = nav.getByRole('button', { name: 'Главная', exact: true });
+        await expect(homeButton).toHaveAttribute('aria-current', 'page');
+        await expect(page.getByRole('combobox', { name: 'Раздел управления витриной' })).toHaveCount(0);
+      } else {
+        const select = page.getByRole('combobox', { name: 'Раздел управления витриной' });
+        await expect(select).toBeVisible();
+        await expect(page.getByRole('navigation', { name: 'Разделы управления витриной' })).toHaveCount(0);
+        await expect(select).toHaveValue('home');
+        await expect(select.locator('option[value=alerts]')).toHaveText('Алерты');
+      }
+
+      if (viewport.width >= 1024) {
+        await page
+          .getByRole('navigation', { name: 'Разделы управления витриной' })
+          .getByRole('button', { name: 'Заказы', exact: true })
+          .click();
+      } else {
+        await page
+          .getByRole('combobox', { name: 'Раздел управления витриной' })
+          .selectOption('orders');
+      }
+
+      await expect(page.locator('.workspace-list').getByRole('heading', { name: 'Заказы', exact: true })).toBeVisible();
+      await expect(page).toHaveURL(/tab=orders/);
+
+      if (viewport.width >= 1024) {
+        await expect(
+          page
+            .getByRole('navigation', { name: 'Разделы управления витриной' })
+            .getByRole('button', { name: 'Заказы', exact: true }),
+        ).toHaveAttribute('aria-current', 'page');
+      } else {
+        await expect(
+          page.getByRole('combobox', { name: 'Раздел управления витриной' }),
+        ).toHaveValue('orders');
+      }
+
       await expectNoHorizontalOverflow(page);
     });
 
@@ -312,6 +354,73 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+test.describe('Storefront Ops layout mobile dirty state', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test.beforeEach(async ({ page }) => {
+    await installStorefrontOpsMocks(page);
+    await login(page);
+    await page.evaluate(() => localStorage.removeItem('storefront-ops.workspace-state')).catch(() => null);
+  });
+
+  test('dismissing unsaved-changes dialog keeps current selection and edits', async ({ page }) => {
+    await openStorefrontOps(page, 'tab=products&product=prod-dolce&panel=main');
+
+    const nameInput = page.getByLabel('Название', { exact: true });
+    await expect(nameInput).toBeVisible();
+    const edited = `${await nameInput.inputValue()} edited`;
+    await nameInput.fill(edited);
+
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await page
+      .getByRole('combobox', { name: 'Раздел управления витриной' })
+      .selectOption('orders');
+
+    await expect(
+      page.getByRole('combobox', { name: 'Раздел управления витриной' }),
+    ).toHaveValue('products');
+    await expect(nameInput).toHaveValue(edited);
+    await expect(page).toHaveURL(/tab=products/);
+  });
+});
+
+test.describe('Storefront Ops touch order navigation', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('returns to the same order and scroll position', async ({ page }) => {
+    await installStorefrontOpsMocks(page);
+    await page.route((url) => url.pathname === '/storefront-ops-bridge/admin/orders', (route) => {
+      const sampleOrders = Array.from({ length: 20 }, (_, index) => ({
+        ...orderSummary,
+        id: `test-order-${index}`,
+        receiptEmail: `buyer-${index}@example.test`,
+      }));
+      return json(route, { items: [...sampleOrders, orderSummary] });
+    });
+    await login(page);
+    await openStorefrontOps(page, 'tab=orders');
+
+    const workspace = page.locator('.storefront-ops.workspace');
+    const order = workspace.locator('.workspace-list').getByRole('button', { name: new RegExp(orderSummary.id) });
+    await order.scrollIntoViewIfNeeded();
+    const previousPosition = await workspace.evaluate((element) => element.scrollTop);
+    expect(previousPosition).toBeGreaterThan(0);
+    await order.press('Enter');
+
+    const back = page.getByRole('button', { name: 'К списку', exact: true });
+    await expect(back).toBeFocused();
+    await expect(page.getByRole('heading', { name: orderSummary.receiptEmail })).toBeInViewport();
+    await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBe(0);
+
+    await back.click();
+    await expect(order).toBeFocused();
+    await expect.poll(() => workspace.evaluate(
+      (element, expected) => Math.abs(element.scrollTop - expected),
+      previousPosition,
+    )).toBeLessThanOrEqual(2);
+  });
+});
 
 test.describe('Storefront Ops homepage publication workflow', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -354,6 +463,125 @@ test.describe('Storefront Ops homepage publication workflow', () => {
     await expect(page.getByText('Главная сохранена, опубликована и проверена на витрине.')).toHaveCount(0);
     expect(mock.requests.some((request) => request.path === '/admin/content/publish-check')).toBe(false);
   });
+
+  test('legacy Home adds, moves, copies and archives children and resets unsaved edits', async ({ page }) => {
+    const mock = await installStorefrontOpsMocks(page);
+    await openStorefrontOps(page, 'tab=home');
+    const addSection = page.locator('.home-add-section');
+    await addSection.getByLabel('Добавить секцию').selectOption('feature_list');
+    await addSection.getByRole('button', { name: 'Добавить', exact: true }).click();
+    const activeSection = page.locator('.section-block-active');
+    const addChild = activeSection.getByRole('button', { name: 'Добавить элемент', exact: true });
+    const children = activeSection.locator('.selector-card article.list-card');
+    const saveButton = page.locator('.detail-header > .detail-header-actions')
+      .getByRole('button', { name: 'Сохранить и опубликовать', exact: true });
+    async function save() {
+      await saveButton.click();
+      await expect(page.getByText('Главная сохранена, опубликована и проверена на витрине.', { exact: true })).toBeVisible();
+      await expect(saveButton).toBeDisabled();
+    }
+
+    await addChild.click();
+    await children.nth(0).getByLabel('Заголовок', { exact: true }).fill('Первый дочерний элемент');
+    await addChild.click();
+    await children.nth(1).getByLabel('Заголовок', { exact: true }).fill('Второй дочерний элемент');
+    await expect(children.nth(0).getByRole('button', { name: '↑', exact: true })).toBeDisabled();
+    await children.nth(1).getByRole('button', { name: '↑', exact: true }).click();
+    await expect(children.locator('.list-card-head strong')).toHaveText(['Второй дочерний элемент', 'Первый дочерний элемент']);
+    expect(mock.requests.filter(({ method }) => method !== 'GET')).toHaveLength(0);
+    await save();
+
+    const [original] = mock.state.sections.filter((section) => section.section_type === 'feature_list');
+    expect(original).toMatchObject({ page: homePage.id, sort: 4, status: 'published' });
+    const originalChildren = mock.state.items.filter((item) => item.page_section === original.id);
+    const expectedChildren = [
+      { title: 'Второй дочерний элемент', sort: 1, status: 'published' },
+      { title: 'Первый дочерний элемент', sort: 2, status: 'published' },
+    ];
+    expect(originalChildren).toMatchObject(expectedChildren);
+    expect(mock.requests.filter(({ method, path, data }) =>
+      method === 'POST' && path === '/items/page_section_items' && data.page_section === original.id,
+    ).map(({ data }) => data)).toMatchObject(expectedChildren);
+    const outline = page.locator('.home-outline article.list-card');
+    await outline.filter({ has: page.getByText(original.internal_name, { exact: true }) }).click();
+    await expect(children.locator('.list-card-head strong')).toHaveText(expectedChildren.map(({ title }) => title));
+    await activeSection.getByRole('button', { name: 'Дублировать', exact: true }).click();
+    await expect(children.locator('.list-card-head strong')).toHaveText(expectedChildren.map(({ title }) => title));
+    const copyName = `${original.internal_name} — копия`;
+    const copyOutline = outline.filter({ has: page.getByText(copyName, { exact: true }) });
+    await copyOutline.getByRole('button', { name: '↑', exact: true }).click();
+    await save();
+
+    const copy = mock.state.sections.find((section) => section.internal_name === copyName);
+    expect(copy).toMatchObject({ page: homePage.id, sort: 4, status: 'published' });
+    expect(original.sort).toBe(5);
+    const copyChildren = mock.state.items.filter((item) => item.page_section === copy.id);
+    expect(copyChildren).toMatchObject(expectedChildren);
+    for (const [index, child] of copyChildren.entries()) {
+      expect(child.id).not.toBe(originalChildren[index].id);
+      expect(child.migration_key).not.toBe(originalChildren[index].migration_key);
+    }
+
+    await outline.filter({ has: page.getByText(original.internal_name, { exact: true }) }).click();
+    await children.nth(0).getByRole('button', { name: 'Убрать', exact: true }).click();
+    await activeSection.getByRole('button', { name: 'Архив', exact: true }).click();
+    await save();
+    const [removed, remaining] = originalChildren;
+    expect(mock.requests).toContainEqual({
+      method: 'PATCH',
+      path: `/items/page_section_items/${removed.id}`,
+      data: { status: 'archived', reference_kind: 'none', reference_key: null, sort: 999 },
+    });
+    expect(remaining).toMatchObject({ status: 'published', sort: 1 });
+    expect(original.status).toBe('archived');
+    expect(copy.status).toBe('published');
+    expect(copyChildren).toMatchObject(expectedChildren);
+
+    await copyOutline.click();
+    await addChild.click();
+    await children.last().getByLabel('Заголовок', { exact: true }).fill('Несохранённый черновик');
+    await expect(saveButton).toBeEnabled();
+    const writesBeforeRefresh = mock.requests.filter(({ method }) => method !== 'GET').length;
+    await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+    await expect(saveButton).toBeDisabled();
+    await copyOutline.click();
+    await expect(children.locator('.list-card-head strong')).toHaveText(expectedChildren.map(({ title }) => title));
+    expect(mock.requests.filter(({ method }) => method !== 'GET')).toHaveLength(writesBeforeRefresh);
+  });
+
+  test('legacy Home hero copy preserves the original featured product and creates a new child', async ({ page }) => {
+    const mock = await installStorefrontOpsMocks(page);
+    await openStorefrontOps(page, 'tab=home');
+    const outline = page.locator('.home-outline article.list-card');
+    await outline.filter({ has: page.getByText(homeSections[0].internal_name, { exact: true }) }).click();
+    await page.locator('.section-block-active').getByRole('button', { name: 'Дублировать', exact: true }).click();
+    await page.locator('.detail-header > .detail-header-actions')
+      .getByRole('button', { name: 'Сохранить и опубликовать', exact: true }).click();
+    await expect(page.getByText('Главная сохранена, опубликована и проверена на витрине.', { exact: true })).toBeVisible();
+
+    const copy = mock.state.sections.find((section) => section.section_type === 'hero' && section.id !== 'section-hero');
+    expect(copy).toBeTruthy();
+    const original = mock.state.items.find((item) => item.id === 'hero-featured-product');
+    const expectedReference = {
+      reference_kind: 'product_slug',
+      reference_key: productSummaries[0].slug,
+      status: 'published',
+      sort: 0,
+    };
+    expect(original).toMatchObject({
+      ...expectedReference,
+      page_section: 'section-hero',
+      migration_key: homeItems[0].migration_key,
+    });
+    const copyItem = mock.state.items.find((item) => item.page_section === copy.id);
+    expect(copyItem).toMatchObject(expectedReference);
+    expect(copyItem.id).not.toBe(original.id);
+    expect(copyItem.migration_key).not.toBe(original.migration_key);
+    const childPost = mock.requests.find(({ method, path, data }) =>
+      method === 'POST' && path === '/items/page_section_items' && data.page_section === copy.id,
+    );
+    expect(childPost?.data).toMatchObject(expectedReference);
+  });
 });
 
 function readEnvFile(filePath) {
@@ -389,6 +617,12 @@ async function login(page) {
     page.waitForURL((url) => !url.pathname.includes('/login'), { timeout: 30_000 }).catch(() => null),
     passwordInput.press('Enter'),
   ]);
+  // The local Studio installation can show its first-run dialog on every navigation.
+  await page.context().addCookies([{
+    name: 'license-banner-dismissed',
+    value: 'true',
+    url: DIRECTUS_BASE_URL,
+  }]);
 }
 
 async function openStorefrontOps(page, query) {
@@ -414,59 +648,6 @@ async function expectScrollContainer(page, selector) {
   });
   const after = await locator.evaluate((element) => element.scrollTop);
   expect(after, `${selector} should accept vertical scroll`).toBeGreaterThan(before.scrollTop);
-}
-
-async function expectSectionTabCarousel(page) {
-  const carousel = page.locator('.pane-tabs-carousel').first();
-  const rail = page.locator('.pane-tabs').first();
-  const leftArrow = page.getByRole('button', { name: 'Прокрутить разделы влево' });
-  const rightArrow = page.getByRole('button', { name: 'Прокрутить разделы вправо' });
-
-  await expect(carousel).toBeVisible();
-  await expect(rail.locator('.pane-tab')).toHaveCount(11);
-  await expect(rightArrow).toBeVisible();
-  await expect(rightArrow).toBeEnabled();
-  await expect(leftArrow).toBeDisabled();
-
-  const metrics = await rail.evaluate((element) => {
-    const buttons = Array.from(element.querySelectorAll('.pane-tab'));
-    const rects = buttons.map((button) => button.getBoundingClientRect());
-    const tops = rects.map((rect) => rect.top);
-    const minTop = Math.min(...tops);
-    const maxTop = Math.max(...tops);
-    return {
-      buttonCount: buttons.length,
-      scrollOverflow: Math.round(element.scrollWidth - element.clientWidth),
-      topDelta: Math.round(maxTop - minTop),
-    };
-  });
-
-  expect(metrics.buttonCount).toBe(11);
-  expect(metrics.topDelta, JSON.stringify(metrics)).toBeLessThanOrEqual(1);
-  expect(metrics.scrollOverflow, JSON.stringify(metrics)).toBeGreaterThan(8);
-
-  await rightArrow.click();
-  await page.waitForFunction(() => (document.querySelector('.pane-tabs')?.scrollLeft || 0) > 8);
-  await expect(leftArrow).toBeEnabled();
-
-  const clicked = await rail.evaluate((element) => {
-    const railRect = element.getBoundingClientRect();
-    const buttons = Array.from(element.querySelectorAll('.pane-tab'));
-    const button = buttons.find((candidate) => {
-      const rect = candidate.getBoundingClientRect();
-      return !candidate.classList.contains('active') && rect.left >= railRect.left - 1 && rect.right <= railRect.right + 1;
-    });
-    const before = element.scrollLeft;
-    button?.click();
-    return {
-      before,
-      label: button?.querySelector('span')?.textContent?.trim() || '',
-    };
-  });
-  expect(clicked.label).toBeTruthy();
-  await expect(rail.locator('.pane-tab.active span')).toHaveText(clicked.label);
-  const afterTabClickScrollLeft = await rail.evaluate((element) => element.scrollLeft);
-  expect(Math.abs(afterTabClickScrollLeft - clicked.before)).toBeLessThanOrEqual(2);
 }
 
 async function expectNoHorizontalOverflow(page) {
@@ -583,6 +764,7 @@ async function installStorefrontOpsMocks(page, { invalidationSuccessful = true }
         roleName: 'Administrator',
         roleAdminAccess: true,
         preview: { baseUrl: 'http://localhost:3000' },
+        features: { legacyHomeEnabled: true },
       });
     }
     if (bridgePath === '/workspace/summary') {
@@ -623,6 +805,9 @@ async function installStorefrontOpsMocks(page, { invalidationSuccessful = true }
     }
     if (bridgePath === '/admin/orders') {
       return json(route, { items: [orderSummary] });
+    }
+    if (bridgePath === '/media/uploads' && route.request().method() === 'GET') {
+      return json(route, []);
     }
     if (bridgePath === '/admin/promotions/active') {
       return json(route, []);
@@ -696,10 +881,10 @@ async function installStorefrontOpsMocks(page, { invalidationSuccessful = true }
       return json(route, { data: [state.page] });
     }
     if (pathname.endsWith('/items/page_sections')) {
-      return json(route, { data: state.sections });
+      return json(route, { data: [...state.sections].sort((a, b) => a.sort - b.sort) });
     }
     if (pathname.endsWith('/items/page_section_items')) {
-      return json(route, { data: state.items });
+      return json(route, { data: [...state.items].sort((a, b) => a.sort - b.sort) });
     }
     if (pathname.endsWith('/items/site_settings')) {
       return json(route, { data: state.siteSettings });

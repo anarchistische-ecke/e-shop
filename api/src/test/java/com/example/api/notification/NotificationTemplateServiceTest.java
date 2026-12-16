@@ -103,6 +103,7 @@ class NotificationTemplateServiceTest {
 
         assertThat(confirmation.subject()).contains("Подтвердите");
         assertThat(confirmation.htmlBody()).contains("/subscribe/confirm?token=secret");
+        assertThat(confirmation.htmlBody()).contains("href=\"https://shop.example/subscribe/unsubscribe?token=secret\"");
         assertThat(confirmation.textBody()).contains("/subscribe/unsubscribe?token=secret");
         assertThat(unsubscribe.subject()).contains("отключена");
         assertThat(unsubscribe.htmlBody()).contains("#newsletter");

@@ -38,6 +38,7 @@ public class NotificationTemplateService {
                 + paragraph("Ссылка действует 24 часа.")
                 + (StringUtils.hasText(unsubscribeUrl)
                         ? paragraph("Если вы не запрашивали подписку, письмо можно проигнорировать.")
+                                + "<p><a href=\"" + h(unsubscribeUrl) + "\">Отказаться от рассылки</a></p>"
                         : "");
         String textBody = "Подтвердите подписку: " + confirmationUrl
                 + "\nСсылка действует 24 часа."

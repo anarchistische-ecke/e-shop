@@ -254,7 +254,7 @@ public class PromotionPricingService implements CartPricingService {
         if (!isActiveNow(promoCode)) {
             return new PromoCodeDiscount(0L, normalizedCode, "INACTIVE", false);
         }
-        if (promoCode.getMaxRedemptions() != null && promoCode.getRedemptionCount() >= promoCode.getMaxRedemptions()) {
+        if (promoCodeRepository.isRedemptionLimitReached(promoCode.getId())) {
             return new PromoCodeDiscount(0L, normalizedCode, "LIMIT_REACHED", false);
         }
         if (promoCode.getThresholdAmount() != null && saleSubtotal < promoCode.getThresholdAmount()) {

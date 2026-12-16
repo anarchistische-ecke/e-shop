@@ -92,8 +92,14 @@ public class Order extends BaseEntity {
     @Column(name = "promo_code")
     private String promoCode;
 
-    @Column(name = "promo_code_redemption_recorded", nullable = false)
+    @Column(name = "promo_code_redemption_recorded", nullable = false, updatable = false)
     private boolean promoCodeRedemptionRecorded;
+
+    @Column(name = "applied_promo_code_id", columnDefinition = "uuid", updatable = false)
+    private UUID appliedPromoCodeId;
+
+    @Column(name = "promo_code_hold_active", nullable = false, updatable = false)
+    private boolean promoCodeHoldActive;
 
     @Column(name = "applied_cart_discount_type")
     private String appliedCartDiscountType;
@@ -365,6 +371,24 @@ public class Order extends BaseEntity {
 
     public void setPromoCodeRedemptionRecorded(boolean promoCodeRedemptionRecorded) {
         this.promoCodeRedemptionRecorded = promoCodeRedemptionRecorded;
+    }
+
+    @JsonIgnore
+    public UUID getAppliedPromoCodeId() {
+        return appliedPromoCodeId;
+    }
+
+    public void setAppliedPromoCodeId(UUID appliedPromoCodeId) {
+        this.appliedPromoCodeId = appliedPromoCodeId;
+    }
+
+    @JsonIgnore
+    public boolean isPromoCodeHoldActive() {
+        return promoCodeHoldActive;
+    }
+
+    public void setPromoCodeHoldActive(boolean promoCodeHoldActive) {
+        this.promoCodeHoldActive = promoCodeHoldActive;
     }
 
     public String getAppliedCartDiscountType() {

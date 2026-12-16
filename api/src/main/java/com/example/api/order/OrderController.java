@@ -10,6 +10,7 @@ import com.example.customer.domain.Customer;
 import com.example.customer.service.CustomerService;
 import com.example.order.domain.Order;
 import com.example.order.service.OrderService;
+import com.example.order.service.PromoCodeLimitReachedException;
 import com.example.payment.domain.Payment;
 import com.example.payment.service.PaymentService;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -53,6 +54,7 @@ import java.util.regex.Pattern;
 public class OrderController {
     private static final Pattern EMAIL_LIKE_VALUE = Pattern.compile("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", Pattern.CASE_INSENSITIVE);
     private static final Pattern PHONE_LIKE_VALUE = Pattern.compile("(?:\\+?\\d[\\s().-]*){8,}");
+    private static final Pattern YANDEX_ANALYTICS_ID = Pattern.compile("[0-9]{1,20}");
 
     private final OrderService orderService;
     private final CustomerService customerService;
@@ -212,6 +214,15 @@ public class OrderController {
         ));
     }
 
+    @ExceptionHandler(PromoCodeLimitReachedException.class)
+    public ResponseEntity<ApiError> handlePromoCodeLimitReached() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(
+                "CHECKOUT_PROMO_LIMIT_REACHED",
+                "Лимит промокода исчерпан. Откройте корзину, чтобы удалить промокод и проверить сумму заказа.",
+                false, List.of()
+        ));
+    }
+
     static class CheckoutCartChangedException extends RuntimeException {}
 
     @PostMapping("/admin-link")
@@ -257,8 +268,8 @@ public class OrderController {
             boolean alreadySent = directusAdminService.isManagerPaymentLinkSent(existingOrder.getId());
             boolean emailSent = alreadySent;
             if (shouldSend && !alreadySent) {
-                emailService.sendOrderCreatedEmail(existingOrder, request.receiptEmail, buildOrderUrl(request.orderPageUrl, existingOrder));
-                emailSent = true;
+                emailSent = emailService.sendOrderCreatedEmail(existingOrder, request.receiptEmail,
+                        buildOrderUrl(request.orderPageUrl, existingOrder));
             }
             directusAdminService.recordManagerPaymentLink(existingOrder, managerSubject, jwt.getClaimAsString("email"), emailSent);
             return ResponseEntity.ok(toOrderLinkResponse(existingOrder, request.orderPageUrl, emailSent));
@@ -280,10 +291,9 @@ public class OrderController {
             orderBound = true;
             recordOrderCreated(order);
             directusAdminService.recordManagerPaymentLink(order, managerSubject, jwt.getClaimAsString("email"), false);
-            boolean emailSent = false;
-            if (shouldSend) {
-                emailService.sendOrderCreatedEmail(order, request.receiptEmail, buildOrderUrl(request.orderPageUrl, order));
-                emailSent = true;
+            boolean emailSent = shouldSend && emailService.sendOrderCreatedEmail(order, request.receiptEmail,
+                    buildOrderUrl(request.orderPageUrl, order));
+            if (emailSent) {
                 directusAdminService.recordManagerPaymentLink(order, managerSubject, jwt.getClaimAsString("email"), true);
             }
             return ResponseEntity.status(HttpStatus.CREATED)
@@ -495,9 +505,9 @@ public class OrderController {
         }
         Map<String, String> utm = request.utm == null ? Map.of() : request.utm;
         return new OrderService.AnalyticsAttribution(
-                safeAnalyticsValue(request.metrikaClientId),
+                safeYandexAnalyticsId(request.metrikaClientId),
                 safeAnalyticsValue(request.metrikaUserId),
-                safeAnalyticsValue(request.yclid),
+                safeYandexAnalyticsId(request.yclid),
                 safeAnalyticsValue(utm.get("utm_source")),
                 safeAnalyticsValue(utm.get("utm_medium")),
                 safeAnalyticsValue(utm.get("utm_campaign")),
@@ -524,12 +534,17 @@ public class OrderController {
         return normalized;
     }
 
+    private String safeYandexAnalyticsId(String value) {
+        String normalized = normalizeValue(value);
+        return YANDEX_ANALYTICS_ID.matcher(normalized).matches() ? normalized : "";
+    }
+
     private String serializeAnalyticsAttribution(AnalyticsAttributionRequest request) {
         Map<String, String> utm = request.utm == null ? Map.of() : request.utm;
         Map<String, Object> safePayload = new LinkedHashMap<>();
-        safePayload.put("metrikaClientId", safeAnalyticsValue(request.metrikaClientId));
+        safePayload.put("metrikaClientId", safeYandexAnalyticsId(request.metrikaClientId));
         safePayload.put("metrikaUserId", safeAnalyticsValue(request.metrikaUserId));
-        safePayload.put("yclid", safeAnalyticsValue(request.yclid));
+        safePayload.put("yclid", safeYandexAnalyticsId(request.yclid));
         safePayload.put("utm", Map.of(
                 "utm_source", safeAnalyticsValue(utm.get("utm_source")),
                 "utm_medium", safeAnalyticsValue(utm.get("utm_medium")),

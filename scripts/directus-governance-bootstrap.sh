@@ -474,6 +474,15 @@ VALUES
   (:'collection', 'read', '{}'::json, NULL, NULL, '*', :'content_manager_policy'),
   (:'collection', 'create', '{}'::json, :'publisher_update_status_validation'::json, :'create_status_preset'::json, '*', :'content_manager_policy'),
   (:'collection', 'update', '{}'::json, :'publisher_update_status_validation'::json, NULL, '*', :'content_manager_policy');
+
+INSERT INTO directus_permissions (collection, action, permissions, validation, presets, fields, policy)
+SELECT :'collection', 'delete', role_filter.permissions, NULL, NULL, '*', role_filter.policy
+FROM (VALUES
+  (:'editor_policy'::uuid, :'editor_update_status_validation'::json),
+  (:'publisher_policy'::uuid, '{}'::json),
+  (:'content_manager_policy'::uuid, '{}'::json)
+) AS role_filter(policy, permissions)
+WHERE :'collection' IN ('page_section_faqs', 'page_section_banners', 'page_section_legal_documents');
 "
 done < <(normalize_csv "$DIRECTUS_CMS_CONTENT_COLLECTIONS")
 

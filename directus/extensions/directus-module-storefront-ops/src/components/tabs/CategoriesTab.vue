@@ -266,7 +266,7 @@
                   :disabled="!accessState.previewBaseUrl || !categoryForm.slug"
                   @click="openStorefrontPreview('category')"
                 >
-                  Предпросмотр витрины
+                  Открыть на витрине
                 </button>
               </div>
             </article>

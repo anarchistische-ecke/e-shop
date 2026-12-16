@@ -99,7 +99,7 @@ export function hasAnyAllowedRole(accountability, allowedRoleSets) {
 }
 
 export function resolveStorefrontOpsRoleKind(state = {}, roleSets = null) {
-  if (['admin', 'manager', 'picker', 'content'].includes(state.roleKind)) {
+  if (['admin', 'manager', 'picker', 'content', 'unknown'].includes(state.roleKind)) {
     return state.roleKind;
   }
 
@@ -147,7 +147,9 @@ export function canWrite(method) {
 
 export function isInventoryPath(path) {
   const normalizedPath = String(path || '');
-  return normalizedPath.includes('/inventory/') || /\/products\/[^/]+\/variants(?:\/|$)/.test(normalizedPath);
+  return normalizedPath === '/workspace/inventory'
+    || normalizedPath.includes('/inventory/')
+    || /\/products\/[^/]+\/variants(?:\/|$)/.test(normalizedPath);
 }
 
 export function isAdminOnlyOrderAction(path, method) {

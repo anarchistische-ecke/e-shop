@@ -113,13 +113,17 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
         });
         blockItems.forEach(item -> addFileId(fileIds, item.image()));
 
+        boolean usePublishedMedia = !accessMode.isPreview();
         Map<String, DirectusCatalogueClient.DirectusFileAsset> fileAssetsById = loadFileAssets(fileIds);
-        Map<Integer, List<ContentModels.PageSectionItem>> itemsByBlockId = mapBlockItems(blockItems, fileAssetsById);
+        Map<Integer, List<ContentModels.PageSectionItem>> itemsByBlockId =
+                mapBlockItems(blockItems, fileAssetsById, usePublishedMedia);
         Map<String, List<ContentModels.PageSection>> blocksByOwnerKey = blocks.stream()
                 .collect(Collectors.groupingBy(
                         block -> normalizeNullableKey(block.ownerKey()),
                         Collectors.mapping(
-                                block -> toPageSection(block, itemsByBlockId.getOrDefault(block.id(), List.of()), fileAssetsById),
+                                block -> toPageSection(
+                                        block, itemsByBlockId.getOrDefault(block.id(), List.of()), fileAssetsById, usePublishedMedia
+                                ),
                                 Collectors.collectingAndThen(Collectors.toList(), list -> list.stream()
                                         .filter(section -> section != null)
                                         .sorted(Comparator.comparing(ContentModels.PageSection::sort, Comparator.nullsLast(Integer::compareTo))
@@ -140,7 +144,7 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
                                 overlay.publishedAt(),
                                 overlay.seoTitle(),
                                 overlay.seoDescription(),
-                                toMediaAsset(overlay.seoImage(), null, fileAssetsById),
+                                toMediaAsset(overlay.seoImage(), null, fileAssetsById, usePublishedMedia),
                                 overlay.badgeText(),
                                 overlay.ribbonText(),
                                 overlay.marketingTitle(),
@@ -164,7 +168,8 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
                                         overlay.heroStyleVariant(),
                                         overlay.heroLayoutVariant(),
                                         overlay.publishedAt(),
-                                        fileAssetsById
+                                        fileAssetsById,
+                                        usePublishedMedia
                                 ),
                                 blocksByOwnerKey.getOrDefault(normalizeRequiredKey(overlay.overlayKey(), "Overlay key is required"), List.of()),
                                 parseStringList(overlay.linkedCollectionKeys())
@@ -196,7 +201,7 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
                 collection.sortMode(),
                 collection.seoTitle(),
                 collection.seoDescription(),
-                toMediaAsset(collection.seoImage(), null, fileAssetsById),
+                toMediaAsset(collection.seoImage(), null, fileAssetsById, !accessMode.isPreview()),
                 toHeroSection(
                         "collection",
                         collection.key(),
@@ -215,19 +220,15 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
                         collection.heroStyleVariant(),
                         collection.heroLayoutVariant(),
                         collection.publishedAt(),
-                        fileAssetsById
+                        fileAssetsById,
+                        !accessMode.isPreview()
                 ),
                 collection.primaryCtaLabel(),
                 collection.primaryCtaUrl(),
                 collection.status(),
                 collection.publishedAt(),
                 rules.stream()
-                        .map(rule -> new CatalogueContentModels.StorefrontCollectionRuleItem(
-                                normalizeNullableKey(rule.entityKind()),
-                                normalizeNullableKey(rule.entityKey()),
-                                normalizeNullableKey(rule.behavior()),
-                                rule.sort()
-                        ))
+                        .map(this::mapCollectionRule)
                         .filter(rule -> StringUtils.hasText(rule.entityKind()) && StringUtils.hasText(rule.entityKey()))
                         .sorted(Comparator.comparing(CatalogueContentModels.StorefrontCollectionRuleItem::sort, Comparator.nullsLast(Integer::compareTo))
                                 .thenComparing(CatalogueContentModels.StorefrontCollectionRuleItem::entityKey, Comparator.nullsLast(String::compareToIgnoreCase)))
@@ -235,9 +236,27 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
         );
     }
 
+    private CatalogueContentModels.StorefrontCollectionRuleItem mapCollectionRule(
+            DirectusCatalogueClient.DirectusStorefrontCollectionItem rule
+    ) {
+        String kind = normalizeNullableKey(rule.entityKind());
+        String typedKey = switch (kind) {
+            case "product" -> rule.productKey();
+            case "category" -> rule.categoryKey();
+            case null, default -> null;
+        };
+        return new CatalogueContentModels.StorefrontCollectionRuleItem(
+                kind,
+                normalizeNullableKey(firstText(typedKey, rule.entityKey())),
+                normalizeNullableKey(rule.behavior()),
+                rule.sort()
+        );
+    }
+
     private Map<Integer, List<ContentModels.PageSectionItem>> mapBlockItems(
             List<DirectusCatalogueClient.DirectusOverlayBlockItem> blockItems,
-            Map<String, DirectusCatalogueClient.DirectusFileAsset> fileAssetsById
+            Map<String, DirectusCatalogueClient.DirectusFileAsset> fileAssetsById,
+            boolean usePublishedMedia
     ) {
         return blockItems.stream()
                 .collect(Collectors.groupingBy(
@@ -248,7 +267,7 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
                                         item.description(),
                                         item.label(),
                                         item.url(),
-                                        toMediaAsset(item.image(), item.imageAlt(), fileAssetsById),
+                                        toMediaAsset(item.image(), item.imageAlt(), fileAssetsById, usePublishedMedia),
                                         item.referenceKind(),
                                         item.referenceKey(),
                                         item.sort(),
@@ -265,7 +284,8 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
     private ContentModels.PageSection toPageSection(
             DirectusCatalogueClient.DirectusOverlayBlock block,
             List<ContentModels.PageSectionItem> items,
-            Map<String, DirectusCatalogueClient.DirectusFileAsset> fileAssetsById
+            Map<String, DirectusCatalogueClient.DirectusFileAsset> fileAssetsById,
+            boolean usePublishedMedia
     ) {
         if (block == null) {
             return null;
@@ -295,8 +315,8 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
                 block.title(),
                 block.accent(),
                 block.body(),
-                toMediaAsset(block.image(), block.imageAlt(), fileAssetsById),
-                toMediaAsset(block.mobileImage(), block.mobileImageAlt(), fileAssetsById),
+                toMediaAsset(block.image(), block.imageAlt(), fileAssetsById, usePublishedMedia),
+                toMediaAsset(block.mobileImage(), block.mobileImageAlt(), fileAssetsById, usePublishedMedia),
                 block.primaryCtaLabel(),
                 block.primaryCtaUrl(),
                 block.secondaryCtaLabel(),
@@ -326,7 +346,8 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
             String styleVariant,
             String layoutVariant,
             java.time.OffsetDateTime publishedAt,
-            Map<String, DirectusCatalogueClient.DirectusFileAsset> fileAssetsById
+            Map<String, DirectusCatalogueClient.DirectusFileAsset> fileAssetsById,
+            boolean usePublishedMedia
     ) {
         if (!StringUtils.hasText(eyebrow)
                 && !StringUtils.hasText(title)
@@ -350,8 +371,8 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
                 title,
                 accent,
                 body,
-                toMediaAsset(image, imageAlt, fileAssetsById),
-                toMediaAsset(mobileImage, mobileImageAlt, fileAssetsById),
+                toMediaAsset(image, imageAlt, fileAssetsById, usePublishedMedia),
+                toMediaAsset(mobileImage, mobileImageAlt, fileAssetsById, usePublishedMedia),
                 primaryCtaLabel,
                 primaryCtaUrl,
                 secondaryCtaLabel,
@@ -391,7 +412,8 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
     private ContentModels.MediaAsset toMediaAsset(
             String fileId,
             String altOverride,
-            Map<String, DirectusCatalogueClient.DirectusFileAsset> fileAssetsById
+            Map<String, DirectusCatalogueClient.DirectusFileAsset> fileAssetsById,
+            boolean usePublishedMedia
     ) {
         if (!StringUtils.hasText(fileId)) {
             return null;
@@ -407,7 +429,7 @@ public class DirectusCatalogueContentService implements CatalogueContentService 
 
         return new ContentModels.MediaAsset(
                 normalizedId,
-                directusCatalogueClient.assetUrl(normalizedId),
+                usePublishedMedia ? directusCatalogueClient.publishedAssetUrl(normalizedId) : directusCatalogueClient.assetUrl(normalizedId),
                 asset != null ? asset.width() : null,
                 asset != null ? asset.height() : null,
                 alt,

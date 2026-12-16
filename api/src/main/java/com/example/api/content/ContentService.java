@@ -14,5 +14,9 @@ public interface ContentService {
 
     ContentModels.Page getPageBySlug(String slug);
 
+    ContentModels.Page getEditorialPageByPath(String path);
+
+    List<String> getEditorialIndexPaths();
+
     ContentModels.Page getPreviewPageBySlug(String slug);
 }

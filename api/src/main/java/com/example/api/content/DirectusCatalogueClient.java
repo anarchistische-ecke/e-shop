@@ -111,7 +111,7 @@ public class DirectusCatalogueClient {
 
         URI uri = itemsUri("catalogue_overlay_block", query);
         return observe("catalogue_overlay_blocks", accessMode, uri, () -> {
-            DirectusItemsResponse<DirectusOverlayBlock> response = request(uri)
+            DirectusItemsResponse<DirectusOverlayBlock> response = request(uri, accessMode)
                     .retrieve()
                     .body(OVERLAY_BLOCKS_RESPONSE);
 
@@ -157,7 +157,7 @@ public class DirectusCatalogueClient {
 
         URI uri = itemsUri("catalogue_overlay_block_item", query);
         return observe("catalogue_overlay_block_items", accessMode, uri, () -> {
-            DirectusItemsResponse<DirectusOverlayBlockItem> response = request(uri)
+            DirectusItemsResponse<DirectusOverlayBlockItem> response = request(uri, accessMode)
                     .retrieve()
                     .body(OVERLAY_BLOCK_ITEMS_RESPONSE);
 
@@ -207,7 +207,7 @@ public class DirectusCatalogueClient {
 
         URI uri = itemsUri("storefront_collection", query);
         return observe("storefront_collection", accessMode, uri, () -> {
-            DirectusItemsResponse<DirectusStorefrontCollection> response = request(uri)
+            DirectusItemsResponse<DirectusStorefrontCollection> response = request(uri, accessMode)
                     .retrieve()
                     .body(STOREFRONT_COLLECTIONS_RESPONSE);
 
@@ -229,11 +229,11 @@ public class DirectusCatalogueClient {
         applyStatusFilter(query, accessMode);
         query.add("sort", "sort,id");
         query.add("limit", "-1");
-        query.add("fields", "id,storefront_collection,entity_kind,entity_key,behavior,sort,status,published_at");
+        query.add("fields", "id,storefront_collection,entity_kind,entity_key,product_key,category_key,behavior,sort,status,published_at");
 
         URI uri = itemsUri("storefront_collection_item", query);
         return observe("storefront_collection_items", accessMode, uri, () -> {
-            DirectusItemsResponse<DirectusStorefrontCollectionItem> response = request(uri)
+            DirectusItemsResponse<DirectusStorefrontCollectionItem> response = request(uri, accessMode)
                     .retrieve()
                     .body(STOREFRONT_COLLECTION_ITEMS_RESPONSE);
 
@@ -264,7 +264,7 @@ public class DirectusCatalogueClient {
                 .toUri();
 
         return observe("catalogue_files", null, uri, () -> {
-            DirectusItemsResponse<Map<String, Object>> response = request(uri)
+            DirectusItemsResponse<Map<String, Object>> response = request(uri, null)
                     .retrieve()
                     .body(FILES_RESPONSE);
 
@@ -294,6 +294,22 @@ public class DirectusCatalogueClient {
 
         return UriComponentsBuilder.fromHttpUrl(assetBaseUrl())
                 .path("/assets/{id}")
+                .buildAndExpand(fileId.trim())
+                .encode()
+                .toUriString();
+    }
+
+    public String publishedAssetUrl(String fileId) {
+        return assetUrl(fileId, "/storefront-ops-bridge/published-media/{id}");
+    }
+
+    private String assetUrl(String fileId, String path) {
+        if (!StringUtils.hasText(fileId)) {
+            return "";
+        }
+
+        return UriComponentsBuilder.fromHttpUrl(assetBaseUrl())
+                .path(path)
                 .buildAndExpand(fileId.trim())
                 .encode()
                 .toUriString();
@@ -351,7 +367,7 @@ public class DirectusCatalogueClient {
 
         URI uri = itemsUri(collection, query);
         return observe(operation, accessMode, uri, () -> {
-            DirectusItemsResponse<DirectusOverlayRecord> response = request(uri)
+            DirectusItemsResponse<DirectusOverlayRecord> response = request(uri, accessMode)
                     .retrieve()
                     .body(OVERLAYS_RESPONSE);
 
@@ -360,12 +376,18 @@ public class DirectusCatalogueClient {
     }
 
     private void applyStatusFilter(MultiValueMap<String, String> query, ContentAccessMode accessMode) {
-        if (accessMode != null && accessMode.isPreview()) {
+        if (usesPreviewCredential(accessMode)) {
             query.add("filter[status][_neq]", "archived");
             return;
         }
 
         query.add("filter[status][_eq]", "published");
+    }
+
+    private boolean usesPreviewCredential(ContentAccessMode accessMode) {
+        return accessMode != null
+                && accessMode.isPreview()
+                && StringUtils.hasText(properties.getPreviewStaticToken());
     }
 
     private String contentNotFoundMessage(String resourceName, ContentAccessMode accessMode) {
@@ -375,13 +397,16 @@ public class DirectusCatalogueClient {
         return "Published " + resourceName + " not found in Directus";
     }
 
-    private RestClient.RequestHeadersSpec<?> request(URI uri) {
+    private RestClient.RequestHeadersSpec<?> request(URI uri, ContentAccessMode accessMode) {
         RestClient.RequestHeadersSpec<?> request = restClient.get()
                 .uri(uri)
                 .accept(MediaType.APPLICATION_JSON);
 
-        if (StringUtils.hasText(properties.getStaticToken())) {
-            request = request.header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.getStaticToken().trim());
+        String token = usesPreviewCredential(accessMode)
+                ? properties.getPreviewStaticToken()
+                : properties.getStaticToken();
+        if (StringUtils.hasText(token)) {
+            request = request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token.trim());
         }
 
         return request;
@@ -603,6 +628,8 @@ public class DirectusCatalogueClient {
             @JsonProperty("storefront_collection") Integer storefrontCollection,
             @JsonProperty("entity_kind") String entityKind,
             @JsonProperty("entity_key") String entityKey,
+            @JsonProperty("product_key") String productKey,
+            @JsonProperty("category_key") String categoryKey,
             String behavior,
             Integer sort,
             String status,

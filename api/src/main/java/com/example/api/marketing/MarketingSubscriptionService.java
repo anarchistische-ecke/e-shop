@@ -17,6 +17,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 @Service
 public class MarketingSubscriptionService {
@@ -52,7 +53,11 @@ public class MarketingSubscriptionService {
 
         OffsetDateTime now = OffsetDateTime.now();
         MarketingSubscription subscription = repository.findByEmail(normalizedEmail)
-                .orElseGet(MarketingSubscription::new);
+                .orElseGet(() -> {
+                    repository.insertIfAbsent(UUID.randomUUID(), normalizedEmail, CONSENT_VERSION);
+                    return repository.findByEmail(normalizedEmail)
+                            .orElseThrow(() -> new IllegalStateException("Subscription lookup failed after insert"));
+                });
         if (subscription.getStatus() == MarketingSubscriptionStatus.ACTIVE) {
             return;
         }
@@ -64,7 +69,6 @@ public class MarketingSubscriptionService {
 
         String confirmationToken = token();
         String unsubscribeToken = token();
-        subscription.setEmail(normalizedEmail);
         subscription.setStatus(MarketingSubscriptionStatus.PENDING);
         subscription.setConsentVersion(CONSENT_VERSION);
         subscription.setSource(normalizeSource(source));
@@ -76,7 +80,7 @@ public class MarketingSubscriptionService {
         subscription.setUnsubscribedAt(null);
         MarketingSubscription saved = repository.save(subscription);
 
-        notificationService.enqueueOnce(
+        notificationService.enqueueOnceInCurrentTransaction(
                 NotificationType.MARKETING_CONFIRMATION,
                 "marketing-confirm:" + saved.getId() + ":" + saved.getConfirmationTokenHash(),
                 "marketing_subscription",
@@ -100,6 +104,9 @@ public class MarketingSubscriptionService {
                 .map(subscription -> {
                     if (subscription.getStatus() == MarketingSubscriptionStatus.ACTIVE) {
                         return TokenResult.CONFIRMED;
+                    }
+                    if (subscription.getStatus() != MarketingSubscriptionStatus.PENDING) {
+                        return TokenResult.INVALID;
                     }
                     OffsetDateTime now = OffsetDateTime.now();
                     if (subscription.getConfirmationExpiresAt() == null
@@ -129,8 +136,10 @@ public class MarketingSubscriptionService {
                     OffsetDateTime now = OffsetDateTime.now();
                     subscription.setStatus(MarketingSubscriptionStatus.UNSUBSCRIBED);
                     subscription.setUnsubscribedAt(now);
+                    subscription.setConfirmationTokenHash(null);
+                    subscription.setConfirmationExpiresAt(null);
                     MarketingSubscription saved = repository.save(subscription);
-                    notificationService.enqueueOnce(
+                    notificationService.enqueueOnceInCurrentTransaction(
                             NotificationType.MARKETING_UNSUBSCRIBE,
                             "marketing-unsubscribe:" + saved.getId() + ":" + now.toInstant().toEpochMilli(),
                             "marketing_subscription",
