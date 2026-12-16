@@ -92,6 +92,7 @@
             type="button"
             class="subtab"
             :class="{ active: productState.panel === tab.id }"
+            :aria-current="productState.panel === tab.id ? 'page' : undefined"
             @click="setProductPanel(tab.id)"
           >
             {{ tab.label }}
@@ -157,7 +158,7 @@
               <div class="selector-card-head">
                 <div>
                   <h3>Технические характеристики</h3>
-                  <p>Секции и параметры товара, которые хранятся в backend product.specifications.</p>
+                  <p>Сгруппируйте параметры, которые покупатель увидит в карточке товара.</p>
                 </div>
                 <button class="button button-secondary" type="button" @click="addSpecificationSection">
                   Добавить секцию
@@ -291,7 +292,7 @@
                   <h3>Варианты</h3>
                   <p>{{ productState.detail?.item?.variants?.length || 0 }} записей</p>
                 </div>
-                <button class="button button-secondary" type="button" @click="resetVariantEditor">
+                <button class="button button-secondary" type="button" :disabled="isSubmitting" @click="resetVariantEditor">
                   Новый вариант
                 </button>
               </div>
@@ -306,7 +307,7 @@
                     <span>{{ formatMoney(variant.price) }}</span>
                     <span>{{ variant.stock }} шт.</span>
                   </div>
-                  <button class="button button-secondary" type="button" @click="loadVariantEditor(variant)">
+                  <button class="button button-secondary" type="button" :disabled="isSubmitting" @click="loadVariantEditor(variant)">
                     Изменить
                   </button>
                   <button class="button button-danger" type="button" :disabled="isSubmitting" @click="deleteVariant(variant)">
@@ -537,7 +538,7 @@
                 :disabled="!accessState.previewBaseUrl || !productForm.slug"
                 @click="openStorefrontPreview('product')"
               >
-                Предпросмотр витрины
+                Открыть на витрине
               </button>
             </div>
           </article>

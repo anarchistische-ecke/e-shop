@@ -44,6 +44,40 @@ No Directus service token belongs in frontend build/runtime variables.
 
 4. Validate and apply the additive snapshot:
 
+   Before adding the native image relations to an existing Directus database,
+   run this preflight in `psql` with read access to the Directus schema. Each
+   row reports a configured CMS image field, its number of references, and
+   how many references have no matching file.
+
+   ```sql
+   BEGIN READ ONLY;
+   SELECT format(
+     'SELECT %L AS field, count(source.%I) AS references,
+             count(*) FILTER (WHERE source.%I IS NOT NULL AND media.id IS NULL) AS missing_files
+        FROM public.%I AS source
+        LEFT JOIN public.directus_files AS media ON source.%I = media.id',
+     f.collection || '.' || f.field, f.field, f.field, f.collection, f.field
+   )
+   FROM public.directus_fields AS f
+   JOIN information_schema.columns AS col
+     ON col.table_schema = 'public' AND col.table_name = f.collection AND col.column_name = f.field
+   WHERE f.interface = 'file-image'
+     AND col.udt_name = 'uuid'
+     AND f.collection IN (
+       'banner', 'catalogue_overlay_block', 'catalogue_overlay_block_item', 'category_overlay',
+       'page', 'page_sections', 'page_section_items', 'product_overlay', 'site_settings', 'storefront_collection'
+     )
+   ORDER BY f.collection, f.field
+   \gexec
+   ROLLBACK;
+   ```
+
+   The current schema defines 19 image fields. On an existing installation,
+   resolve any nonzero `missing_files` count with the content owner before
+   applying the snapshot. The schema does not clear historical references. The
+   new foreign keys preserve valid UUIDs and clear a linked field when its
+   file is deleted.
+
    ```bash
    node scripts/directus-marketing-v2-schema.js
    node scripts/directus-schema.js validate

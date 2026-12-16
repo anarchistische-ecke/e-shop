@@ -24,6 +24,15 @@ const SAFE_URL_REGEX =
   '^(?:/(?!/)[^\\s]*|#[^\\s]+|https://[^\\s]+|mailto:[^\\s]+|tel:[+0-9()\\s-]+)$';
 const INTERNAL_PATH_REGEX = '^/(?!/)[^\\s]*$';
 
+function optionalSafeUrlValidation(fieldName) {
+  return {
+    _or: [
+      { [fieldName]: { _null: true } },
+      { [fieldName]: { _regex: SAFE_URL_REGEX } },
+    ],
+  };
+}
+
 const SECTION_TYPES = [
   ['hero', 'Главный экран'],
   ['rich_text', 'Текст'],
@@ -312,6 +321,8 @@ function m2oField(collectionName, name, relatedCollection, {
 }
 
 function relation(manyCollection, manyField, oneCollection, {
+  deselectAction = 'nullify',
+  junctionField = null,
   oneField = null,
   sortField = null,
   onDelete = 'SET NULL',
@@ -321,13 +332,13 @@ function relation(manyCollection, manyField, oneCollection, {
     field: manyField,
     related_collection: oneCollection,
     meta: {
-      junction_field: null,
+      junction_field: junctionField,
       many_collection: manyCollection,
       many_field: manyField,
       one_allowed_collections: null,
       one_collection: oneCollection,
       one_collection_field: null,
-      one_deselect_action: 'nullify',
+      one_deselect_action: deselectAction,
       one_field: oneField,
       sort_field: sortField,
     },
@@ -484,13 +495,13 @@ function addJunction(snapshot, {
     collectionName,
     leftField,
     leftCollection,
-    { oneField: leftAlias, sortField: 'sort', onDelete: 'CASCADE' }
+    { deselectAction: 'delete', junctionField: rightField, oneField: leftAlias, sortField: 'sort', onDelete: 'CASCADE' }
   ));
   upsertBy(snapshot.relations, (item) => `${item.collection}.${item.field}`, relation(
     collectionName,
     rightField,
     rightCollection,
-    { oneField: rightAlias, onDelete: 'CASCADE' }
+    { junctionField: leftField, oneField: rightAlias, onDelete: 'CASCADE' }
   ));
 }
 
@@ -552,7 +563,7 @@ function applyAuthoringMeta(snapshot) {
   snapshot.collections.forEach((item) => {
     if (item.meta && previewCollections.has(item.collection)) {
       item.meta.preview_url =
-        `/storefront-ops-bridge/cms-preview/${item.collection}/{{id}}?version={{version}}`;
+        `/storefront-ops-bridge/cms-preview/${item.collection}/{{id}}?version={{$version}}`;
     }
   });
 
@@ -585,8 +596,91 @@ function applyAuthoringMeta(snapshot) {
   });
 }
 
+function applyAuthoringFieldOrder(snapshot) {
+  const fieldOrder = {
+    page: [
+      'title',
+      'status',
+      'published_at',
+      'sections',
+      'summary',
+      'path',
+      'slug',
+      'template',
+      'nav_label',
+      'seo_title',
+      'seo_description',
+      'seo_image',
+      'robots',
+    ],
+    campaign: [
+      'internal_name',
+      'status',
+      'published_at',
+      'active_from',
+      'active_to',
+      'operational_link_type',
+      'promotion_id',
+      'promo_code_id',
+      'banners',
+      'landing_page',
+      'storefront_collection',
+      'slug',
+      'priority',
+      'sort',
+    ],
+    banner: [
+      'internal_name',
+      'status',
+      'published_at',
+      'campaign',
+      'placement',
+      'active_from',
+      'active_to',
+      'title',
+      'short_text',
+      'eyebrow',
+      'description',
+      'image',
+      'image_alt',
+      'mobile_image',
+      'mobile_image_alt',
+      'primary_cta_label',
+      'primary_cta_url',
+      'secondary_cta_label',
+      'secondary_cta_url',
+      'banner_type',
+      'priority',
+      'sort',
+      'style_variant',
+      'layout_variant',
+    ],
+  };
+
+  for (const [collectionName, fieldNames] of Object.entries(fieldOrder)) {
+    fieldNames.forEach((fieldName, index) => {
+      patchField(snapshot, collectionName, fieldName, (item) => {
+        item.meta ||= {};
+        item.meta.sort = index + 1;
+      });
+    });
+  }
+}
+
 function applyLegacyRelations(snapshot) {
   const aliases = [
+    aliasField('storefront_collection', 'items', {
+      label: 'Закрепления и исключения',
+      interfaceName: 'list-o2m',
+      note: 'Добавляйте товары и категории, которые нужно закрепить или исключить.',
+      sort: 11,
+      special: ['o2m'],
+      options: {
+        enableCreate: true,
+        enableSelect: false,
+        template: '{{entity_kind}} · {{product_key}}{{category_key}} · {{behavior}}',
+      },
+    }),
     aliasField('page', 'sections', {
       label: 'Блоки страницы',
       interfaceName: 'list-o2m',
@@ -895,7 +989,7 @@ function expandBanner(snapshot) {
       width: 'half',
       sort: 17,
       maxLength: 500,
-      validation: { _regex: SAFE_URL_REGEX },
+      validation: optionalSafeUrlValidation('primary_cta_url'),
       validationMessage: 'Разрешены внутренние пути, HTTPS, mailto: и tel:.',
     }),
     field('banner', 'secondary_cta_label', 'string', {
@@ -909,7 +1003,7 @@ function expandBanner(snapshot) {
       width: 'half',
       sort: 19,
       maxLength: 500,
-      validation: { _regex: SAFE_URL_REGEX },
+      validation: optionalSafeUrlValidation('secondary_cta_url'),
       validationMessage: 'Разрешены внутренние пути, HTTPS, mailto: и tel:.',
     }),
     field('banner', 'style_variant', 'string', {
@@ -1088,7 +1182,7 @@ function expandPageBuilder(snapshot) {
   }
   for (const name of ['primary_cta_url', 'secondary_cta_url']) {
     patchField(snapshot, 'page_sections', name, (item) => {
-      item.meta.validation = { _regex: SAFE_URL_REGEX };
+      item.meta.validation = optionalSafeUrlValidation(name);
       item.meta.validation_message = 'Разрешены внутренние пути, HTTPS, mailto: и tel:.';
     });
   }
@@ -1387,7 +1481,11 @@ function expandStorefrontCollections(snapshot) {
   );
   if (legacyKey?.meta) {
     legacyKey.meta.hidden = true;
-    legacyKey.meta.note = 'Совместимость с предыдущей версией. Заполняется миграцией.';
+    legacyKey.meta.required = false;
+    legacyKey.meta.note = 'Совместимость с записями, созданными до появления полей выбора товара и категории.';
+  }
+  if (legacyKey?.schema) {
+    legacyKey.schema.is_nullable = true;
   }
 }
 
@@ -1401,7 +1499,7 @@ function applyRouteAndUrlValidation(snapshot) {
   ];
   safeUrlFields.forEach(([collectionName, fieldName]) => {
     patchField(snapshot, collectionName, fieldName, (item) => {
-      item.meta.validation = { _regex: SAFE_URL_REGEX };
+      item.meta.validation = optionalSafeUrlValidation(fieldName);
       item.meta.validation_message =
         'Разрешены внутренние пути, HTTPS, mailto: и tel:. Ссылки // запрещены.';
     });
@@ -1603,6 +1701,36 @@ function normalize(snapshot) {
   });
 }
 
+function addFileImageRelations(snapshot) {
+  const fileImageFields = {
+    banner: ['image', 'mobile_image'],
+    catalogue_overlay_block: ['image', 'mobile_image'],
+    catalogue_overlay_block_item: ['image'],
+    category_overlay: ['seo_image', 'hero_image', 'hero_mobile_image'],
+    page: ['seo_image'],
+    page_section_items: ['image'],
+    page_sections: ['image', 'mobile_image'],
+    product_overlay: ['seo_image', 'hero_image', 'hero_mobile_image'],
+    site_settings: ['default_og_image'],
+    storefront_collection: ['seo_image', 'hero_image', 'hero_mobile_image'],
+  };
+
+  for (const [collectionName, fieldNames] of Object.entries(fileImageFields)) {
+    for (const fieldName of fieldNames) {
+      patchField(snapshot, collectionName, fieldName, (item) => {
+        item.meta.special = ['file'];
+        item.schema.foreign_key_table = 'directus_files';
+        item.schema.foreign_key_column = 'id';
+      });
+      upsertBy(snapshot.relations, (item) => `${item.collection}.${item.field}`, relation(
+        collectionName,
+        fieldName,
+        'directus_files'
+      ));
+    }
+  }
+}
+
 function main() {
   const snapshot = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
   snapshot.collections ||= [];
@@ -1615,10 +1743,12 @@ function main() {
   expandSiteContent(snapshot);
   addSectionRelations(snapshot);
   expandStorefrontCollections(snapshot);
+  addFileImageRelations(snapshot);
   applyRouteAndUrlValidation(snapshot);
   applyLegacyRelations(snapshot);
   applyAuthoringMeta(snapshot);
   applyNestedPageSectionEditorCompatibility(snapshot);
+  applyAuthoringFieldOrder(snapshot);
   normalize(snapshot);
 
   fs.writeFileSync(snapshotPath, `${JSON.stringify(snapshot, null, 2)}\n`, 'utf8');

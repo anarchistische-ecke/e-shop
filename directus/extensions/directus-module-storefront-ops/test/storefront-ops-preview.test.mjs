@@ -170,7 +170,7 @@ function extractLocalScriptSetupFunctions(source) {
 }
 
 function extractStorefrontOpsViewProps(source) {
-  const block = extractBlockBetween(source, 'const storefrontOpsViewProps = computed(() => ({', '\n  }));\n\n  function tabCount');
+  const block = extractBlockBetween(source, 'const storefrontOpsViewProps = computed(() => ({', '\n  }));');
   return extractObjectKeys(block);
 }
 

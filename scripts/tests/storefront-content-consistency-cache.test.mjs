@@ -30,7 +30,28 @@ test('storefront consistency rejects the former no-store policy on public pages'
   }
 });
 
-async function startFixture({ homeCacheControl }) {
+const campaignCacheCases = [
+  ['accepts a bounded homepage cache', 'public, max-age=0, s-maxage=12', 0],
+  ['accepts no-store near a campaign boundary', 'no-store', 0],
+  ['rejects stale campaign HTML', sharedCache(12), 1],
+  ['rejects a lifetime that crosses the campaign boundary', 'public, max-age=0, s-maxage=60', 1],
+];
+
+for (const [name, homeCacheControl, expectedExitCode] of campaignCacheCases) {
+  test(`storefront consistency ${name}`, async () => {
+    const homeBoundary = new Date(Date.now() + (homeCacheControl === 'no-store' ? 500 : 15_000)).toISOString();
+    const fixture = await startFixture({ homeCacheControl, homeBoundary });
+    try {
+      const result = await runCheck(fixture);
+      assert.equal(result.code, expectedExitCode, result.stderr || result.stdout);
+      if (expectedExitCode) assert.match(result.stderr, /campaign boundary/);
+    } finally {
+      await fixture.close();
+    }
+  });
+}
+
+async function startFixture({ homeCacheControl, homeBoundary }) {
   const api = createServer((request, response) => {
     const url = new URL(request.url || '/', 'http://api.test');
     response.setHeader('content-type', 'application/json');
@@ -71,6 +92,7 @@ async function startFixture({ homeCacheControl }) {
 
     if (url.pathname === '/') {
       response.setHeader('cache-control', homeCacheControl);
+      if (homeBoundary) response.setHeader('x-cms-campaign-next-boundary', homeBoundary);
       response.end('<html><script src="/assets/app.js"></script></html>');
       return;
     }

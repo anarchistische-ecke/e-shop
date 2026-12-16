@@ -167,8 +167,9 @@ public class DirectusBridgeController {
     @DeleteMapping("/products/{id}")
     public ResponseEntity<Void> deleteProduct(@PathVariable UUID id, HttpServletRequest request) {
         DirectusBridgeSecurity.DirectusBridgePrincipal principal = authorizeCatalogue(request);
-        catalogService.getProductImages(id).forEach(image -> productImageStorageService.delete(image.getObjectKey()));
+        var images = catalogService.getProductImages(id);
         catalogService.deleteProduct(id);
+        productImageStorageService.deleteAfterProductRemoval(images);
         audit(principal, "catalogue.product.delete", Map.of("productId", id));
         return ResponseEntity.noContent().build();
     }

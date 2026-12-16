@@ -191,5 +191,5 @@ The full process and editor/publisher responsibilities are documented in [direct
 - Grant exactly one of the mapped Keycloak realm roles to a Directus user so the assigned Directus role stays deterministic.
 - Keep the break-glass Directus local admin separate from Keycloak identities.
 - Treat `legal_documents`, site-wide seller/contact details in `site_settings`, and any pricing or offer disclaimer copy as sensitive content. Those changes should always go through `in_review`, publisher approval, and a preview or staging check before publication.
-- Public asset permissions should stay conservative until the media/folder model is defined. This document only grants public item reads for published CMS collections.
+- Anonymous users have public item reads on approved published CMS collections. Keep native file permissions and storage private. The [published-media route](./directus-environment.md#public-asset-url-strategy) serves supported image fields while a qualifying published reference exists.
 - The workflow scaffold also adds `published_at` to each governed collection. The governance bootstrap now manages it automatically, and `scripts/directus-content-audit.js` fails published records where it is missing.

@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -146,6 +147,44 @@ class DirectusAdminServiceRefundTest {
         verify(orderStatusHistoryRepository).save(eventCaptor.capture());
         assertThat(eventCaptor.getValue().getNote()).isEqualTo("payment-refund");
         assertThat(eventCaptor.getValue().getActor()).isEqualTo("admin@example.test");
+    }
+
+    @Test
+    void exactPaymentReconciliationRunsPaidHooksForTheReturnedOrder() {
+        UUID orderId = UUID.randomUUID();
+        String providerPaymentId = "yk-exact-123";
+        Order paidOrder = new Order(UUID.randomUUID(), "PAID", Money.of(420000, "RUB"));
+        paidOrder.setId(orderId);
+        Payment payment = new Payment(orderId, Money.of(420000, "RUB"), "YOOKASSA", PaymentStatus.COMPLETED);
+        ManagerPaymentLink link = new ManagerPaymentLink();
+        link.setOrderId(orderId);
+        when(paymentService.reconcileYooKassaPayment(providerPaymentId))
+                .thenReturn(new PaymentService.PaymentUpdateResult(payment, true));
+        when(orderService.findById(orderId)).thenReturn(paidOrder);
+        when(managerPaymentLinkRepository.findByOrderId(orderId)).thenReturn(List.of(link));
+
+        service.reconcileYooKassaPayment(providerPaymentId);
+
+        verify(paymentService).reconcileYooKassaPayment(providerPaymentId);
+        verify(paymentService, never()).getPaymentSummary(any());
+        verify(notificationOrchestrator).orderPaid(paidOrder, payment);
+        verify(managerPaymentLinkRepository).save(link);
+        assertThat(link.getStatus()).isEqualTo("PAID");
+        assertThat(link.getPaidAt()).isNotNull();
+        verify(metrikaOutboxService).recordOrderPaid(paidOrder);
+    }
+
+    @Test
+    void exactPaymentReconciliationSkipsPaidHooksWhenPaymentDidNotJustComplete() {
+        String providerPaymentId = "yk-exact-456";
+        Payment payment = new Payment(UUID.randomUUID(), Money.of(420000, "RUB"), "YOOKASSA", PaymentStatus.COMPLETED);
+        when(paymentService.reconcileYooKassaPayment(providerPaymentId))
+                .thenReturn(new PaymentService.PaymentUpdateResult(payment, false));
+
+        service.reconcileYooKassaPayment(providerPaymentId);
+
+        verify(paymentService).reconcileYooKassaPayment(providerPaymentId);
+        verifyNoInteractions(orderService, notificationOrchestrator, managerPaymentLinkRepository, metrikaOutboxService);
     }
 
     @Test

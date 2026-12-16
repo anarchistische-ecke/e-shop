@@ -14,7 +14,7 @@ const categoryBySlug = new Map(categories.map((category) => [normalizeKey(catego
 const home = await fetchJson(`${apiBase}/content/pages/home`);
 
 await validateHomepageReferences(home);
-await assertSharedCache('/', 60);
+await assertHomepageCache();
 await assertSharedCache('/catalog', 60);
 await assertSharedCache('/catalog?search=publication-smoke', 60);
 await assertNoStore('/sitemap.xml');
@@ -130,8 +130,37 @@ async function assertNoStore(path) {
   assert(/(?:^|,)\s*no-store(?:\s*(?:,|$))/.test(cacheControl), `${path} is missing Cache-Control: no-store (${cacheControl || 'empty'})`);
 }
 
-async function assertSharedCache(path, sharedMaxAge) {
-  const response = await fetchRequired(`${storefrontBase}${path}`);
+async function assertHomepageCache() {
+  const response = await fetchRequired(`${storefrontBase}/`);
+  const boundary = Date.parse(response.headers.get('x-cms-campaign-next-boundary'));
+  if (!Number.isFinite(boundary)) {
+    await assertSharedCache('/', 60, response);
+    return;
+  }
+
+  const cacheControl = response.headers.get('cache-control') || '';
+  const directives = new Map(cacheControl.toLowerCase().split(',').map((value) => value.trim().split('=')));
+  if (directives.has('no-store')) {
+    assert(!directives.has('public') && !directives.has('s-maxage'),
+      `/ combines no-store and shared caching at a campaign boundary (${cacheControl})`);
+    return;
+  }
+
+  const ttl = Number(directives.get('s-maxage'));
+  const generatedAt = Date.parse(response.headers.get('date'));
+  assert(
+    directives.has('public') &&
+      directives.get('max-age') === '0' &&
+      !directives.has('stale-while-revalidate') &&
+      !directives.has('stale-if-error') &&
+      Number.isInteger(ttl) && ttl >= 1 && ttl <= 60 &&
+      Number.isFinite(generatedAt) && generatedAt + ttl * 1000 <= boundary,
+    `/ shared cache can cross a campaign boundary (${cacheControl})`
+  );
+}
+
+async function assertSharedCache(path, sharedMaxAge, existingResponse) {
+  const response = existingResponse ?? await fetchRequired(`${storefrontBase}${path}`);
   const cacheControl = response.headers.get('cache-control') || '';
   assert(
     /(?:^|,)\s*public(?:\s*(?:,|$))/.test(cacheControl),

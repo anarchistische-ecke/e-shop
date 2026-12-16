@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useApi } from '@directus/extensions-sdk';
 import { createStorefrontOpsApi } from './storefrontOpsApi.js';
 import { createMediaUploadClient, validateMediaFiles } from './mediaUploadClient.js';
@@ -6,7 +6,6 @@ import {
   PRODUCT_DETAIL_TABS,
   STOREFRONT_OPS_TABS,
   createStorefrontOpsLoadingState,
-  createStorefrontOpsNavigationCounts,
   isStorefrontOpsMasterDetailTab,
 } from '../storefront-ops-tabs.js';
 import {
@@ -76,6 +75,13 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     'эта акция уже открыта.',
     'этот промокод уже открыт.',
     'этот налоговый режим уже открыт.',
+    'карточка товара закрыта.',
+    'карточка категории закрыта.',
+    'карточка бренда закрыта.',
+    'карточка заказа закрыта.',
+    'карточка акции закрыта.',
+    'карточка налогового режима закрыта.',
+    'детальная панель закрыта.',
     'раздел товара открыт.',
     'вариант открыт для редактирования.',
     'акция открыта для редактирования.',
@@ -162,7 +168,6 @@ export function useStorefrontOpsWorkspace(tabComponents) {
   const isSubmitting = ref(false);
   const isRefreshing = ref(false);
   const bootstrapped = ref(false);
-  const navigationTarget = ref('');
   const accessState = reactive({
     loaded: false,
     userId: '',
@@ -176,7 +181,6 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     marketingV2Enabled: false,
     legacyHomeEnabled: false,
   });
-  const navigationCounts = reactive(createStorefrontOpsNavigationCounts());
 
   const loading = reactive(createStorefrontOpsLoadingState());
 
@@ -329,6 +333,8 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     reason: '',
     idempotencyKey: nextIdempotencyKey(),
   });
+
+  let orderSelection = null;
 
   const orderState = reactive({
     loaded: false,
@@ -546,20 +552,10 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       moneyMinorAmount(summary.refundableAmount) > 0
     );
   });
-  const accessRoleLabel = computed(() => {
-    if (accessState.roleName) {
-      return accessState.roleName;
-    }
-    if (roleKind.value === 'admin') return 'Администратор';
-    if (roleKind.value === 'manager') return 'Менеджер';
-    if (roleKind.value === 'picker') return 'Сборщик';
-    if (roleKind.value === 'content') return 'Контент-менеджер';
-    return 'Роль Directus';
-  });
   const managerAnalyticsNotice = computed(() => (
     isManagerRole.value
       ? 'Доступны заказы, активные акции и только собственная аналитика.'
-      : 'Доступ разделов ограничен ролью пользователя.'
+      : ''
   ));
 
   const filteredProducts = computed(() => filterCollection(productState.items, productState.query, [
@@ -972,21 +968,6 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     deleteTax,
     setProductCategoryFilter,
   }));
-
-  function tabCount(tabId) {
-    if (tabId === 'home') return homeState.loaded ? homeForm.sections.length : navigationCounts.home;
-    if (tabId === 'products') return productState.loaded ? productState.items.length : navigationCounts.products;
-    if (tabId === 'categories') return categoryState.loaded ? categoryState.items.length : navigationCounts.categories;
-    if (tabId === 'brands') return brandState.loaded ? brandState.items.length : navigationCounts.brands;
-    if (tabId === 'inventory') return inventoryState.loaded ? inventoryState.items.length : navigationCounts.inventory;
-    if (tabId === 'orders') return orderState.loaded ? orderState.items.length : navigationCounts.orders;
-    if (tabId === 'imports') return importState.loaded ? importState.jobs.length : navigationCounts.imports;
-    if (tabId === 'promotions') return promotionState.loaded ? promotionState.items.length + promotionState.promoCodes.length : navigationCounts.promotions;
-    if (tabId === 'tax') return taxState.loaded ? taxState.items.length : navigationCounts.tax;
-    if (tabId === 'analytics') return analyticsState.loaded ? analyticsState.managerRows.length : navigationCounts.analytics;
-    if (tabId === 'alerts') return alertState.loaded ? alertState.rows.length : navigationCounts.alerts;
-    return 0;
-  }
 
   function isTabLoading(tabId) {
     return loading[tabId];
@@ -1412,7 +1393,7 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       resetHomeForm(page, sections, itemsBySection, siteSettings);
       homeSnapshot.value = serializeHomeForm();
       homeCollectionSnapshot.value = serializeHomeCollectionDraft();
-      navigationCounts.home = homeForm.sections.length;
+
     } catch (error) {
       setError(error);
     } finally {
@@ -1693,6 +1674,8 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     duplicate.clientId = nextHomeClientId('section');
     duplicate.id = '';
     duplicate.migrationKey = `home:${section.sectionType || 'section'}:${Date.now()}`;
+    duplicate.featuredProductItemId = '';
+    duplicate.featuredProductMigrationKey = '';
     duplicate.internalName = `${homeSectionLabel(section)} — копия`;
     duplicate.status = section.status || homeForm.page.status || 'draft';
     duplicate.items = (duplicate.items || []).map((item, index) => ({
@@ -2621,19 +2604,8 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     }
   }
 
-  async function loadNavigationSummary() {
-    try {
-      const summary = await bridgeRequest('/workspace/summary');
-      navigationCounts.products = Number(summary?.productCount || 0);
-      navigationCounts.categories = Number(summary?.categoryCount || 0);
-      navigationCounts.brands = Number(summary?.brandCount || 0);
-      navigationCounts.inventory = Number(summary?.inventoryCount || 0);
-    } catch {
-      // Keep current counts if the summary request fails.
-    }
-  }
-
-  async function loadOrders({ notify = false } = {}) {
+  async function loadOrders({ notify = false, mutationSelection = null } = {}) {
+    const selection = selectedOrderSelection();
     loading.orders = true;
     try {
       const response = await bridgeRequest('/admin/orders', {
@@ -2648,14 +2620,11 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       });
       orderState.items = response.items || [];
       orderState.loaded = true;
-      navigationCounts.orders = orderState.items.length;
-      if (orderState.selectedId) {
-        const exists = orderState.items.some((order) => order.id === orderState.selectedId);
-        if (exists) {
-          orderState.selectedFilteredOut = false;
-          await loadOrderDetail(orderState.selectedId, { silent: true });
-        } else {
-          orderState.selectedFilteredOut = Boolean(orderState.detail);
+      if (isCurrentOrderSelection(selection) && (!mutationSelection || mutationSelection.id === selection.id)) {
+        const exists = orderState.items.some((order) => order.id === selection.id);
+        orderState.selectedFilteredOut = !exists && Boolean(orderState.detail);
+        if (exists && (!mutationSelection || mutationSelection === selection)) {
+          await loadOrderDetail(selection.id, { silent: true });
         }
       }
       if (notify) {
@@ -2668,10 +2637,21 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     }
   }
 
-  async function loadOrderDetail(id, { silent = false } = {}) {
-    if (!id) {
+  function selectedOrderSelection() {
+    return orderSelection?.id === orderState.selectedId ? orderSelection : null;
+  }
+
+  function isCurrentOrderSelection(selection) {
+    return selection !== null && selection === orderSelection;
+  }
+
+  async function loadOrderDetail(id, { silent = false, preserveDraft = false } = {}) {
+    const selection = orderSelection;
+    if (!selection || selection.id !== id) {
       return;
     }
+    const detailRead = Symbol();
+    selection.latestDetailRead = detailRead;
     if (!silent) {
       clearMessages();
     }
@@ -2681,15 +2661,18 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     }
     try {
       const response = await bridgeRequest(`/admin/orders/${id}`);
-      orderState.detail = response;
-      orderState.selectedId = id;
+      if (!isCurrentOrderSelection(selection) || selection.latestDetailRead !== detailRead) {
+        return;
+      }
+      applyOrderDetail(id, response, { preserveDraft });
       orderState.selectedFilteredOut = false;
-      orderState.nextStatus = nextAllowedOrderStatus(response?.order?.status || '');
-      orderState.note = '';
-      hydrateOrderRmaForms(response);
-      hydrateOrderRefundForms(response);
     } catch (error) {
-      setError(error);
+      if (isCurrentOrderSelection(selection) && selection.latestDetailRead === detailRead) {
+        if (!silent) {
+          orderSelection = orderState.selectedId ? { id: orderState.selectedId } : null;
+        }
+        setError(error);
+      }
     } finally {
       if (showListLoading) {
         loading.orders = false;
@@ -2697,12 +2680,28 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     }
   }
 
+  function applyOrderDetail(id, response, { preserveDraft = false } = {}) {
+    const hasDraft = preserveDraft && orderState.selectedId === id && Boolean(orderState.detail);
+    const keepChosenStatus = hasDraft
+      && orderState.nextStatus !== nextAllowedOrderStatus(orderState.detail.order?.status || '');
+    orderState.detail = response;
+    orderState.selectedId = id;
+    if (!keepChosenStatus) {
+      orderState.nextStatus = nextAllowedOrderStatus(response?.order?.status || '');
+    }
+    if (!hasDraft) {
+      orderState.note = '';
+    }
+    hydrateOrderRmaForms(response);
+    hydrateOrderRefundForms(response);
+  }
+
   async function loadImports() {
     loading.imports = true;
     try {
       importState.jobs = await bridgeRequest('/admin/imports') || [];
       importState.loaded = true;
-      navigationCounts.imports = importState.jobs.length;
+
     } catch (error) {
       setError(error);
     } finally {
@@ -2720,7 +2719,7 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       promotionState.items = promotions || [];
       promotionState.promoCodes = promoCodes || [];
       promotionState.loaded = true;
-      navigationCounts.promotions = promotionState.items.length + promotionState.promoCodes.length;
+
       if (!promotionForm.id && !promoCodeForm.id) {
         startCreatePromotion({ silent: true });
       }
@@ -2759,7 +2758,7 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     try {
       taxState.items = await bridgeRequest('/admin/tax-settings') || [];
       taxState.loaded = true;
-      navigationCounts.tax = taxState.items.length;
+
       if (!taxForm.id && taxState.items.length) {
         selectTax(taxState.items.find((item) => item.active) || taxState.items[0], { silent: true });
       }
@@ -2789,7 +2788,7 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       analyticsState.paymentLinks = paymentLinkResponse || { sent: 0, paid: 0, conversionRate: 0, rows: [] };
       analyticsState.metrika = metrikaResponse || analyticsState.metrika;
       analyticsState.loaded = true;
-      navigationCounts.analytics = analyticsState.managerRows.length;
+
       if (notify) {
         setInfo('Аналитика обновлена.');
       }
@@ -2807,7 +2806,7 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       alertState.threshold = Number(response.threshold || 0);
       alertState.rows = response.rows || [];
       alertState.loaded = true;
-      navigationCounts.alerts = alertState.rows.length;
+
     } catch (error) {
       setError(error);
     } finally {
@@ -3202,6 +3201,7 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       return;
     }
     if (activeTab.value === 'orders') {
+      orderSelection = null;
       orderState.selectedId = '';
       orderState.selectedFilteredOut = false;
       orderState.detail = null;
@@ -3477,9 +3477,8 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       const method = productForm.id ? 'PUT' : 'POST';
       const saved = await bridgeRequest(path, { method, data: payload });
       await loadProducts({ reloadSelected: false });
-      await loadNavigationSummary();
       await loadProductDetail(saved.id, { silent: true });
-      setSuccess(productForm.id ? 'Товар сохранён.' : 'Товар создан.');
+      setSuccess(method === 'PUT' ? 'Товар сохранён.' : 'Товар создан.');
     } catch (error) {
       setError(error);
     } finally {
@@ -3502,7 +3501,6 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     try {
       await bridgeRequest(`/products/${productForm.id}`, { method: 'DELETE' });
       await loadProducts({ reloadSelected: false });
-      await loadNavigationSummary();
       productState.selectedId = '';
       productState.detail = null;
       productState.isCreating = false;
@@ -3549,10 +3547,9 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       const method = variantForm.id ? 'PUT' : 'POST';
       await bridgeRequest(path, { method, data: payload });
       await loadProducts({ reloadSelected: false });
-      await loadNavigationSummary();
       await loadProductDetail(productForm.id, { silent: true });
       resetVariantEditor({ silent: true });
-      setSuccess(variantForm.id ? 'Вариант сохранён.' : 'Вариант добавлен.');
+      setSuccess(method === 'PUT' ? 'Вариант сохранён.' : 'Вариант добавлен.');
     } catch (error) {
       setError(error);
     } finally {
@@ -3575,7 +3572,6 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     try {
       await bridgeRequest(`/products/${productForm.id}/variants/${variant.id}`, { method: 'DELETE' });
       await loadProducts({ reloadSelected: false });
-      await loadNavigationSummary();
       await loadProductDetail(productForm.id, { silent: true });
       resetVariantEditor({ silent: true });
       setSuccess('Вариант удалён.');
@@ -3608,9 +3604,8 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       const method = categoryForm.id ? 'PUT' : 'POST';
       const saved = await bridgeRequest(path, { method, data: payload });
       await loadCategories({ reloadSelected: false });
-      await loadNavigationSummary();
       await loadCategoryDetail(saved.id, { silent: true });
-      setSuccess(categoryForm.id ? 'Категория сохранена.' : 'Категория создана.');
+      setSuccess(method === 'PUT' ? 'Категория сохранена.' : 'Категория создана.');
     } catch (error) {
       setError(error);
     } finally {
@@ -3633,7 +3628,6 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     try {
       await bridgeRequest(`/categories/${categoryForm.id}`, { method: 'DELETE' });
       await loadCategories({ reloadSelected: false });
-      await loadNavigationSummary();
       categoryState.selectedId = '';
       categoryState.detail = null;
       categoryState.isCreating = false;
@@ -3665,9 +3659,8 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       const method = brandForm.id ? 'PUT' : 'POST';
       const saved = await bridgeRequest(path, { method, data: payload });
       await loadBrands({ reloadSelected: false });
-      await loadNavigationSummary();
       await loadBrandDetail(saved.id, { silent: true });
-      setSuccess(brandForm.id ? 'Бренд сохранён.' : 'Бренд создан.');
+      setSuccess(method === 'PUT' ? 'Бренд сохранён.' : 'Бренд создан.');
     } catch (error) {
       setError(error);
     } finally {
@@ -3690,7 +3683,6 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     try {
       await bridgeRequest(`/brands/${brandForm.id}`, { method: 'DELETE' });
       await loadBrands({ reloadSelected: false });
-      await loadNavigationSummary();
       brandState.selectedId = '';
       brandState.detail = null;
       brandState.isCreating = false;
@@ -3737,15 +3729,32 @@ export function useStorefrontOpsWorkspace(tabComponents) {
   }
 
   async function selectOrder(id) {
+    if (!id) {
+      return;
+    }
     if (id === orderState.selectedId && orderState.detail) {
+      if (orderSelection?.id !== id) {
+        orderSelection = { id };
+      }
       setInfo('Этот заказ уже открыт.');
       return;
     }
+    orderSelection = { id };
     await loadOrderDetail(id);
   }
 
+  function applyOrderMutation(selection, response) {
+    if (orderSelection?.id !== selection.id) {
+      return;
+    }
+    // A confirmed write supersedes any detail read started before it finished.
+    orderSelection.latestDetailRead = null;
+    applyOrderDetail(selection.id, response, { preserveDraft: true });
+  }
+
   async function refundSelectedOrder({ full = false } = {}) {
-    if (!orderState.selectedId || !canRefundSelectedOrder.value) {
+    const selection = selectedOrderSelection();
+    if (!selection || !canRefundSelectedOrder.value) {
       pageError.value = 'Возврат оплаты недоступен для этого заказа.';
       return;
     }
@@ -3757,14 +3766,12 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     isSubmitting.value = true;
     clearMessages();
     try {
-      const response = await bridgeRequest(`/admin/orders/${orderState.selectedId}/refunds`, {
+      const response = await bridgeRequest(`/admin/orders/${selection.id}/refunds`, {
         method: 'POST',
         data: { items },
       });
-      orderState.detail = response;
-      hydrateOrderRmaForms(response);
-      hydrateOrderRefundForms(response);
-      await loadOrders();
+      applyOrderMutation(selection, response);
+      await loadOrders({ mutationSelection: selection });
       setSuccess(full ? 'Создан возврат оставшейся суммы.' : 'Создан частичный возврат.');
     } catch (error) {
       setError(error);
@@ -3791,7 +3798,8 @@ export function useStorefrontOpsWorkspace(tabComponents) {
   }
 
   async function createRmaRequest() {
-    if (!orderState.selectedId || !canManageSelectedOrderRma.value) {
+    const selection = selectedOrderSelection();
+    if (!selection || !canManageSelectedOrderRma.value) {
       pageError.value = 'RMA для этого заказа недоступен.';
       return;
     }
@@ -3801,14 +3809,17 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       await bridgeRequest('/admin/rma-requests', {
         method: 'POST',
         data: {
-          orderId: orderState.selectedId,
+          orderId: selection.id,
           reason: normalizeNullableText(orderState.rmaReason),
           desiredResolution: normalizeNullableText(orderState.rmaDesiredResolution),
         },
       });
-      orderState.rmaReason = '';
-      orderState.rmaDesiredResolution = '';
-      await loadOrderDetail(orderState.selectedId, { silent: true });
+      const stillCurrent = isCurrentOrderSelection(selection);
+      if (stillCurrent) {
+        orderState.rmaReason = '';
+        orderState.rmaDesiredResolution = '';
+      }
+      await loadOrderDetail(selection.id, { silent: true, preserveDraft: !stillCurrent });
       setSuccess('RMA запрос создан.');
     } catch (error) {
       setError(error);
@@ -3818,12 +3829,13 @@ export function useStorefrontOpsWorkspace(tabComponents) {
   }
 
   async function decideRmaRequest(rma) {
+    const selection = selectedOrderSelection();
     const form = orderState.rmaDecisionForms[rma?.id];
     if (!rma?.id || !form?.status) {
       pageError.value = 'Выберите решение по RMA.';
       return;
     }
-    if (!canDecideSelectedOrderRma.value) {
+    if (!selection || !canDecideSelectedOrderRma.value) {
       pageError.value = 'Решение по RMA недоступно для текущей роли.';
       return;
     }
@@ -3837,7 +3849,7 @@ export function useStorefrontOpsWorkspace(tabComponents) {
           comment: normalizeNullableText(form.comment),
         },
       });
-      await loadOrderDetail(orderState.selectedId, { silent: true });
+      await loadOrderDetail(selection.id, { silent: true, preserveDraft: !isCurrentOrderSelection(selection) });
       setSuccess('Решение по RMA сохранено.');
     } catch (error) {
       setError(error);
@@ -3847,7 +3859,8 @@ export function useStorefrontOpsWorkspace(tabComponents) {
   }
 
   async function submitOrderStatus() {
-    if (!orderState.selectedId || !orderState.nextStatus) {
+    const selection = selectedOrderSelection();
+    if (!selection || !orderState.nextStatus) {
       pageError.value = 'Выберите заказ и статус.';
       return;
     }
@@ -3858,18 +3871,18 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     isSubmitting.value = true;
     clearMessages();
     try {
-      const response = await bridgeRequest(`/admin/orders/${orderState.selectedId}/status`, {
+      const response = await bridgeRequest(`/admin/orders/${selection.id}/status`, {
         method: 'POST',
         data: {
           status: orderState.nextStatus,
           note: normalizeNullableText(orderState.note),
         },
       });
-      orderState.detail = response;
-      orderState.note = '';
-      hydrateOrderRmaForms(response);
-      hydrateOrderRefundForms(response);
-      await loadOrders();
+      applyOrderMutation(selection, response);
+      if (isCurrentOrderSelection(selection)) {
+        orderState.note = '';
+      }
+      await loadOrders({ mutationSelection: selection });
       setSuccess('Статус заказа обновлён.');
     } catch (error) {
       setError(error);
@@ -3879,7 +3892,8 @@ export function useStorefrontOpsWorkspace(tabComponents) {
   }
 
   async function claimOrder() {
-    if (!orderState.selectedId) {
+    const selection = selectedOrderSelection();
+    if (!selection) {
       pageError.value = 'Выберите заказ.';
       return;
     }
@@ -3890,10 +3904,9 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     isSubmitting.value = true;
     clearMessages();
     try {
-      orderState.detail = await bridgeRequest(`/admin/orders/${orderState.selectedId}/claim`, { method: 'POST' });
-      hydrateOrderRmaForms(orderState.detail);
-      hydrateOrderRefundForms(orderState.detail);
-      await loadOrders();
+      const response = await bridgeRequest(`/admin/orders/${selection.id}/claim`, { method: 'POST' });
+      applyOrderMutation(selection, response);
+      await loadOrders({ mutationSelection: selection });
       setSuccess('Заказ отмечен как взятый в работу.');
     } catch (error) {
       setError(error);
@@ -3903,17 +3916,17 @@ export function useStorefrontOpsWorkspace(tabComponents) {
   }
 
   async function clearOrderClaim() {
-    if (!orderState.selectedId || !canClearSelectedOrder.value) {
+    const selection = selectedOrderSelection();
+    if (!selection || !canClearSelectedOrder.value) {
       pageError.value = orderState.selectedId ? 'Снять менеджера с этого заказа недоступно.' : 'Выберите заказ.';
       return;
     }
     isSubmitting.value = true;
     clearMessages();
     try {
-      orderState.detail = await bridgeRequest(`/admin/orders/${orderState.selectedId}/unclaim`, { method: 'POST' });
-      hydrateOrderRmaForms(orderState.detail);
-      hydrateOrderRefundForms(orderState.detail);
-      await loadOrders();
+      const response = await bridgeRequest(`/admin/orders/${selection.id}/unclaim`, { method: 'POST' });
+      applyOrderMutation(selection, response);
+      await loadOrders({ mutationSelection: selection });
       setSuccess('Менеджер снят с заказа.');
     } catch (error) {
       setError(error);
@@ -3924,7 +3937,8 @@ export function useStorefrontOpsWorkspace(tabComponents) {
 
   async function archiveOrder() {
     const order = selectedOrder.value;
-    if (!orderState.selectedId || !canArchiveSelectedOrder.value || !order) {
+    const selection = selectedOrderSelection();
+    if (!selection || !canArchiveSelectedOrder.value || !order) {
       pageError.value = orderState.selectedId ? 'Удаление этого заказа недоступно.' : 'Выберите заказ.';
       return;
     }
@@ -3936,13 +3950,12 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     isSubmitting.value = true;
     clearMessages();
     try {
-      orderState.detail = await bridgeRequest(`/admin/orders/${orderState.selectedId}`, {
+      const response = await bridgeRequest(`/admin/orders/${selection.id}`, {
         method: 'DELETE',
         data: { reason: normalizeNullableText(reason) },
       });
-      hydrateOrderRmaForms(orderState.detail);
-      hydrateOrderRefundForms(orderState.detail);
-      await loadOrders();
+      applyOrderMutation(selection, response);
+      await loadOrders({ mutationSelection: selection });
       setSuccess('Заказ перемещён в архив.');
     } catch (error) {
       setError(error);
@@ -3952,17 +3965,17 @@ export function useStorefrontOpsWorkspace(tabComponents) {
   }
 
   async function restoreOrder() {
-    if (!orderState.selectedId || !canRestoreSelectedOrder.value) {
+    const selection = selectedOrderSelection();
+    if (!selection || !canRestoreSelectedOrder.value) {
       pageError.value = orderState.selectedId ? 'Восстановление этого заказа недоступно.' : 'Выберите заказ.';
       return;
     }
     isSubmitting.value = true;
     clearMessages();
     try {
-      orderState.detail = await bridgeRequest(`/admin/orders/${orderState.selectedId}/restore`, { method: 'POST' });
-      hydrateOrderRmaForms(orderState.detail);
-      hydrateOrderRefundForms(orderState.detail);
-      await loadOrders();
+      const response = await bridgeRequest(`/admin/orders/${selection.id}/restore`, { method: 'POST' });
+      applyOrderMutation(selection, response);
+      await loadOrders({ mutationSelection: selection });
       setSuccess('Заказ восстановлен из архива.');
     } catch (error) {
       setError(error);
@@ -4228,7 +4241,7 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       const saved = await bridgeRequest(path, { method, data: payload });
       await loadPromotions();
       selectPromotion(saved);
-      setSuccess(promotionForm.id ? 'Акция сохранена.' : 'Акция создана.');
+      setSuccess(method === 'PUT' ? 'Акция сохранена.' : 'Акция создана.');
     } catch (error) {
       setError(error);
     } finally {
@@ -4279,7 +4292,7 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       const saved = await bridgeRequest(path, { method, data: payload });
       await loadPromotions();
       selectPromoCode(saved);
-      setSuccess(promoCodeForm.id ? 'Промокод сохранён.' : 'Промокод создан.');
+      setSuccess(method === 'PUT' ? 'Промокод сохранён.' : 'Промокод создан.');
     } catch (error) {
       setError(error);
     } finally {
@@ -4367,7 +4380,7 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       const saved = await bridgeRequest(path, { method, data: payload });
       await loadTaxSettings();
       selectTax(saved, { silent: true });
-      setSuccess(taxForm.id ? 'Налоговый режим сохранён.' : 'Налоговый режим создан.');
+      setSuccess(method === 'PUT' ? 'Налоговый режим сохранён.' : 'Налоговый режим создан.');
     } catch (error) {
       setError(error);
     } finally {
@@ -4395,17 +4408,23 @@ export function useStorefrontOpsWorkspace(tabComponents) {
   }
 
   async function saveLowStockThreshold() {
+    const threshold = alertState.threshold;
+    if (!Number.isInteger(threshold) || threshold < 0 || threshold > 2147483647) {
+      setError(new Error('Укажите целый порог от 0 до 2147483647.'));
+      return;
+    }
+
     isSubmitting.value = true;
     clearMessages();
     try {
       const response = await bridgeRequest('/admin/alerts/low-stock/settings', {
         method: 'PUT',
-        data: { threshold: Number(alertState.threshold || 0) },
+        data: { threshold },
       });
       alertState.threshold = Number(response.threshold || 0);
       alertState.rows = response.rows || [];
       alertState.loaded = true;
-      navigationCounts.alerts = alertState.rows.length;
+
       setSuccess('Порог низких остатков сохранён.');
     } catch (error) {
       setError(error);
@@ -4704,7 +4723,9 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     }
 
     window.open(url, '_blank', 'noopener');
-    setInfo('Предпросмотр открыт в новой вкладке.');
+    setInfo(kind === 'page'
+      ? 'Предпросмотр открыт в новой вкладке.'
+      : 'Страница витрины открыта в новой вкладке.');
   }
 
   async function refreshCurrentTab() {
@@ -4734,7 +4755,6 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       } else if (activeTab.value === 'alerts') {
         await loadAlerts();
       }
-      await loadNavigationSummary();
       setInfo('Раздел обновлён.');
     } finally {
       isRefreshing.value = false;
@@ -4871,11 +4891,6 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     normalizeActiveTab({ notify: Boolean(params.get('tab')) });
   }
 
-  async function mountModuleNavigation() {
-    await nextTick();
-    navigationTarget.value = '';
-  }
-
   function handleBeforeUnload(event) {
     if (!hasUnsavedChanges.value) {
       return;
@@ -4898,9 +4913,8 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     syncEditorSnapshots();
     await loadAccessProfile();
     restoreInitialState();
-    await mountModuleNavigation();
     bootstrapped.value = true;
-    await Promise.allSettled([loadNavigationSummary(), ensureActiveTabLoaded()]);
+    await ensureActiveTabLoaded();
     resetInventoryEditor({ silent: true });
   });
 
@@ -4909,7 +4923,6 @@ export function useStorefrontOpsWorkspace(tabComponents) {
       window.clearTimeout(mediaPollTimer);
       mediaPollTimer = null;
     }
-    navigationTarget.value = '';
     document.documentElement.classList.remove(STOREFRONT_OPS_ROOT_CLASS);
     document.body.classList.remove(STOREFRONT_OPS_BODY_CLASS);
     window.removeEventListener('beforeunload', handleBeforeUnload);
@@ -4919,13 +4932,10 @@ export function useStorefrontOpsWorkspace(tabComponents) {
     copyCurrentLink,
     refreshCurrentTab,
     isRefreshing,
-    navigationTarget,
     visibleTabs,
     activeTab,
     setActiveTab,
-    tabCount,
     accessState,
-    accessRoleLabel,
     managerAnalyticsNotice,
     pageError,
     pageNotice,

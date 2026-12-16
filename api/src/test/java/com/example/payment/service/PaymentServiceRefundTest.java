@@ -90,7 +90,7 @@ class PaymentServiceRefundTest {
         Order order = order(orderId, paymentId, "PAID", item(itemId, 2, 210000));
         YooKassaClient.RefundResponse response = refundResponse(order, "refund-1", "2100.00");
 
-        when(paymentRepository.findTopByOrderIdOrderByPaymentDateDesc(orderId)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findTopForRefundByOrderIdOrderByPaymentDateDesc(orderId)).thenReturn(Optional.of(payment));
         when(paymentRefundRepository.existsByPaymentIdAndRefundStatus(paymentId, "PENDING")).thenReturn(false);
         when(orderRepository.findWithItemsById(orderId)).thenReturn(Optional.of(order));
         when(paymentRefundRepository.sumAmountByPaymentIdAndStatus(paymentId, "SUCCEEDED")).thenReturn(0L);
@@ -135,7 +135,7 @@ class PaymentServiceRefundTest {
         Order order = order(orderId, paymentId, "PAID", item(itemId, 2, 210000));
         YooKassaClient.RefundResponse response = refundResponse(order, "refund-full", "4200.00");
 
-        when(paymentRepository.findTopByOrderIdOrderByPaymentDateDesc(orderId)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findTopForRefundByOrderIdOrderByPaymentDateDesc(orderId)).thenReturn(Optional.of(payment));
         when(paymentRefundRepository.existsByPaymentIdAndRefundStatus(paymentId, "PENDING")).thenReturn(false);
         when(orderRepository.findWithItemsById(orderId)).thenReturn(Optional.of(order));
         when(paymentRefundRepository.sumAmountByPaymentIdAndStatus(paymentId, "SUCCEEDED")).thenReturn(0L, 420000L);
@@ -160,7 +160,7 @@ class PaymentServiceRefundTest {
         UUID paymentId = UUID.randomUUID();
         Payment payment = completedPayment(orderId, paymentId, 420000);
 
-        when(paymentRepository.findTopByOrderIdOrderByPaymentDateDesc(orderId)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findTopForRefundByOrderIdOrderByPaymentDateDesc(orderId)).thenReturn(Optional.of(payment));
         when(paymentRefundRepository.existsByPaymentIdAndRefundStatus(paymentId, "PENDING")).thenReturn(true);
 
         assertThatThrownBy(() -> service.refundYooKassaPayment(orderId, List.of()))
@@ -177,7 +177,7 @@ class PaymentServiceRefundTest {
         Payment payment = completedPayment(orderId, paymentId, 420000);
         Order order = order(orderId, paymentId, "PAID", item(itemId, 1, 420000));
 
-        when(paymentRepository.findTopByOrderIdOrderByPaymentDateDesc(orderId)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findTopForRefundByOrderIdOrderByPaymentDateDesc(orderId)).thenReturn(Optional.of(payment));
         when(paymentRefundRepository.existsByPaymentIdAndRefundStatus(paymentId, "PENDING")).thenReturn(false);
         when(orderRepository.findWithItemsById(orderId)).thenReturn(Optional.of(order));
         when(paymentRefundRepository.sumAmountByPaymentIdAndStatus(paymentId, "SUCCEEDED")).thenReturn(0L);

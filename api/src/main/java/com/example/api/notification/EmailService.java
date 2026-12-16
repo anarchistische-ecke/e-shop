@@ -40,9 +40,9 @@ public class EmailService {
         this.mailSender = mailSender;
     }
 
-    public void sendOrderCreatedEmail(Order order, String toEmail, String orderUrl) {
+    public boolean sendOrderCreatedEmail(Order order, String toEmail, String orderUrl) {
         if (!StringUtils.hasText(toEmail) || order == null) {
-            return;
+            return false;
         }
         String subject = "Заказ создан";
         String subtitle = "Спасибо за заказ в магазине Постельное Белье-ЮГ. " + MANAGER_DELIVERY_NOTICE;
@@ -60,7 +60,7 @@ public class EmailService {
         if (StringUtils.hasText(orderUrl)) {
             text.append('\n').append("Оплатить заказ: ").append(orderUrl).append('\n');
         }
-        sendEmail(toEmail, subject, html, text.toString(), true);
+        return sendEmail(toEmail, subject, html, text.toString(), true);
     }
 
     public void sendPaymentReceipt(Order order, Payment payment, String toEmail) {
@@ -140,7 +140,7 @@ public class EmailService {
         sendEmail(toEmail, subject, htmlBody, textBody, false);
     }
 
-    private void sendEmail(String toEmail, String subject, String htmlBody, String textBody, boolean swallowFailures) {
+    private boolean sendEmail(String toEmail, String subject, String htmlBody, String textBody, boolean swallowFailures) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -152,11 +152,13 @@ public class EmailService {
             helper.setSubject(subject);
             helper.setText(textBody, htmlBody);
             mailSender.send(message);
+            return true;
         } catch (MessagingException | RuntimeException ex) {
             if (!swallowFailures) {
                 throw new IllegalStateException("Failed to send email '" + subject + "' to " + toEmail, ex);
             }
             log.warn("Failed to send email '{}' to {}", subject, toEmail, ex);
+            return false;
         }
     }
 

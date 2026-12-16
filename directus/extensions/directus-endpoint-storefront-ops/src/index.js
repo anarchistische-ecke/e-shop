@@ -7,6 +7,7 @@ import {
   resolveAdminRoleSets,
 } from '../../storefront-ops-access-policy.js';
 import { createHmac, randomBytes } from 'node:crypto';
+import { handlePublishedMedia } from './published-media.js';
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -205,6 +206,13 @@ async function forwardJson(req, res, context, targetPath, namespace = 'catalogue
   if (contentType) {
     res.setHeader('Content-Type', contentType);
   }
+  if (response.ok && method === 'GET' && namespace === 'admin'
+      && /^\/imports\/[^/]+\/not-updated\.(?:txt|xlsx)$/.test(targetPath)) {
+    const disposition = response.headers.get('content-disposition');
+    if (disposition) {
+      res.setHeader('Content-Disposition', disposition);
+    }
+  }
   res.send(payload);
 }
 
@@ -217,6 +225,8 @@ export default {
     res.json({ status: 'ok' });
   });
 
+  router.get('/published-media/:id', (req, res) => handlePublishedMedia(req, res, context));
+
   router.get('/access-profile', async (req, res) => {
     try {
       await sendAccessProfile(req, res, context, roleSets);
@@ -227,7 +237,7 @@ export default {
     }
   });
 
-  router.get('/cms-preview/:collection/:id', async (req, res) => {
+  router.get('/cms-preview/:collection/:id', async (req, res, next) => {
     if (!req.accountability?.user) {
       res.status(401).json({ error: 'Требуется авторизация Directus.' });
       return;
@@ -246,6 +256,29 @@ export default {
       });
       return;
     }
+    const requestedVersion = req.query.version;
+    if (requestedVersion !== undefined && typeof requestedVersion !== 'string') {
+      res.status(400).json({ error: 'Укажите один ключ версии.' });
+      return;
+    }
+    const version = requestedVersion?.trim() || '';
+    try {
+      const items = new context.services.ItemsService(collection, {
+        accountability: req.accountability,
+        schema: req.schema ?? await context.getSchema(),
+      });
+      await items.readOne(id, { fields: ['id'] });
+      if (version && version !== 'main') {
+        await items.readOne(id, { fields: ['id'], version });
+      }
+    } catch (error) {
+      if (['FORBIDDEN', 'RECORD_NOT_FOUND', 'INVALID_PAYLOAD', 'INVALID_QUERY'].includes(error?.code)) {
+        res.status(403).json({ error: 'Нет доступа к предпросмотру этой записи.' });
+        return;
+      }
+      next(error);
+      return;
+    }
     const ttlSeconds = Math.max(
       30,
       Math.min(Number(context.env.CMS_PREVIEW_TOKEN_TTL_SECONDS || 300), 900)
@@ -255,7 +288,7 @@ export default {
       v: 1,
       collection,
       id,
-      version: String(req.query.version || ''),
+      version,
       iat: now,
       exp: now + ttlSeconds,
       nonce: randomBytes(12).toString('base64url'),

@@ -1,5 +1,6 @@
 package com.example.api.content;
 
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -65,6 +66,21 @@ public class ContentController {
                                 : buildPublicCacheControl()
                 )
                 .body(page);
+    }
+
+    @GetMapping("/editorial-index-paths")
+    public ResponseEntity<List<String>> getEditorialIndexPaths(HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return ResponseEntity.ok(contentService.getEditorialIndexPaths());
+    }
+
+    @GetMapping("/editorial-page")
+    public ResponseEntity<ContentModels.Page> getEditorialPageByPath(
+            @RequestParam(value = "path", required = false) String path,
+            HttpServletResponse response
+    ) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return ResponseEntity.ok(contentService.getEditorialPageByPath(path));
     }
 
     @GetMapping("/preview/pages/{slug}")

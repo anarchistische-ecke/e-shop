@@ -1,32 +1,38 @@
 package com.example.api.content;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.io.OutputStream;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.BiConsumer;
+import java.util.regex.Pattern;
 
 @Service
 public class CmsPreviewContentService {
 
+    private static final String PREVIEW_MEDIA_PATH = "/__cms-preview/media/";
+    private static final Pattern CANONICAL_UUID = Pattern.compile(
+            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+
     private final DirectusPreviewClient previewClient;
-    private final DirectusContentClient contentClient;
     private final MarketingContentService marketingContentService;
     private final CmsHtmlSanitizer htmlSanitizer;
 
     public CmsPreviewContentService(
             DirectusPreviewClient previewClient,
-            DirectusContentClient contentClient,
             MarketingContentService marketingContentService,
             CmsHtmlSanitizer htmlSanitizer
     ) {
         this.previewClient = previewClient;
-        this.contentClient = contentClient;
         this.marketingContentService = marketingContentService;
         this.htmlSanitizer = htmlSanitizer;
     }
@@ -50,6 +56,50 @@ public class CmsPreviewContentService {
                 safeReturnPath(claims.returnPath()),
                 content
         );
+    }
+
+    public void streamMedia(
+            CmsPreviewTokenService.PreviewClaims claims,
+            String id,
+            boolean head,
+            BiConsumer<MediaType, Long> headers,
+            OutputStream output
+    ) {
+        previewClient.streamMedia(resolveMediaId(claims, id), head, headers, output);
+    }
+
+    private String resolveMediaId(CmsPreviewTokenService.PreviewClaims claims, String id) {
+        if (id == null || !CANONICAL_UUID.matcher(id).matches()) {
+            throw new ContentNotFoundException("Preview image not found");
+        }
+        String canonical = id.toLowerCase(Locale.ROOT);
+        Object content = load(claims).content();
+        if (!containsMediaId(content, canonical)) {
+            throw new ContentNotFoundException("Preview image not found");
+        }
+        return canonical;
+    }
+
+    private boolean containsMediaId(Object content, String id) {
+        return switch (content) {
+            case ContentModels.Page page -> matchesMedia(page.seoImage(), id)
+                    || page.sections().stream().anyMatch(section -> matchesMedia(section.image(), id)
+                    || matchesMedia(section.mobileImage(), id)
+                    || section.items().stream().anyMatch(item -> matchesMedia(item.image(), id))
+                    || section.banners().stream().anyMatch(banner -> matchesCreative(banner, id)));
+            case MarketingContentModels.Campaign campaign -> campaign.creatives().stream()
+                    .anyMatch(banner -> matchesCreative(banner, id));
+            case MarketingContentModels.Creative banner -> matchesCreative(banner, id);
+            default -> false;
+        };
+    }
+
+    private boolean matchesCreative(MarketingContentModels.Creative banner, String id) {
+        return matchesMedia(banner.image(), id) || matchesMedia(banner.mobileImage(), id);
+    }
+
+    private boolean matchesMedia(ContentModels.MediaAsset asset, String id) {
+        return asset != null && id.equals(asset.id());
     }
 
     private ContentModels.Page mapPage(JsonNode node) {
@@ -250,10 +300,11 @@ public class CmsPreviewContentService {
     }
 
     private ContentModels.MediaAsset media(String id, String alt) {
-        if (!StringUtils.hasText(id)) return null;
+        if (id == null || !CANONICAL_UUID.matcher(id).matches()) return null;
+        String canonical = id.toLowerCase(Locale.ROOT);
         return new ContentModels.MediaAsset(
-                id,
-                contentClient.assetUrl(id),
+                canonical,
+                PREVIEW_MEDIA_PATH + canonical,
                 null,
                 null,
                 firstText(alt, ""),

@@ -255,8 +255,8 @@ public class CatalogController {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteProduct(@PathVariable UUID id) {
         var images = catalogService.getProductImages(id);
-        images.forEach(img -> imageStorageService.delete(img.getObjectKey()));
         catalogService.deleteProduct(id);
+        imageStorageService.deleteAfterProductRemoval(images);
         return ResponseEntity.noContent().build();
     }
 

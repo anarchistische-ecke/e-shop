@@ -31,7 +31,7 @@ public class ManagerPaymentLink extends BaseEntity {
     private OffsetDateTime paidAt;
 
     @Column(name = "status", nullable = false, length = 40)
-    private String status = "SENT";
+    private String status = "CREATED";
 
     public UUID getOrderId() {
         return orderId;

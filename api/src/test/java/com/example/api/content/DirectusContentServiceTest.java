@@ -1,6 +1,7 @@
 package com.example.api.content;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.example.api.content.DirectusContentClient.DirectusEditorialIndexPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,11 +15,13 @@ import java.util.List;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -44,6 +47,69 @@ class DirectusContentServiceTest {
                     Supplier<?> loader = invocation.getArgument(2);
                     return loader.get();
                 });
+    }
+
+    @Test
+    void getEditorialIndexPaths_filtersRobotsAfterCheckingAllPublishedDuplicates() {
+        when(directusContentClient.listPublishedEditorialIndexPages()).thenReturn(List.of(
+                new DirectusEditorialIndexPage(1, "unique", "/Info/Лён/", "published", null),
+                new DirectusEditorialIndexPage(2, "capped", "/NoIndex", "published", "INDEX, NoIndex"),
+                new DirectusEditorialIndexPage(3, "none", "/none", "published", "NONE"),
+                new DirectusEditorialIndexPage(4, "indexed", "/duplicate", "published", "index"),
+                new DirectusEditorialIndexPage(5, "duplicate", "/duplicate", "published", "noindex"),
+                new DirectusEditorialIndexPage(6, "draft", "/Info/Лён/", "draft", "index"),
+                new DirectusEditorialIndexPage(7, "built-in", "/a%2fb", "published", "index"),
+                new DirectusEditorialIndexPage(8, "home", "/borrowed", "published", "index"),
+                new DirectusEditorialIndexPage(9, "listed", "/nOfollow", "published", "nofollow"),
+                new DirectusEditorialIndexPage(10, "legal", "/also-duplicate", "published", null),
+                new DirectusEditorialIndexPage(11, "other", "/also-duplicate", "published", null)
+        ));
+
+        assertThat(service.getEditorialIndexPaths()).containsExactly("/Info/Лён/", "/nOfollow");
+        verifyNoInteractions(contentCacheService);
+    }
+
+    @Test
+    void getEditorialPageByPath_hydratesExactUnicodeMatchByIdWithoutSlugCache() {
+        String path = "/новости/Cafe\u0301_~3/";
+        var directusPage = new DirectusContentClient.DirectusPage(
+                72, "independent-slug", path, "Editorial title", "content",
+                null, null, null, null, null, null
+        );
+        when(directusContentClient.fetchPublishedPageByPath(path)).thenReturn(directusPage);
+
+        ContentModels.Page page = service.getEditorialPageByPath(path);
+
+        assertThat(page.path()).isEqualTo(path);
+        assertThat(page.slug()).isEqualTo("independent-slug");
+        verify(directusContentClient).fetchPageSections(72, ContentAccessMode.PUBLISHED);
+        verifyNoInteractions(contentCacheService);
+    }
+
+    @Test
+    void getEditorialPageByPath_rejectsInvalidPathsBeforeLookup() {
+        for (String path : new String[]{null, "", "/", "not-a-path", "//editorial", "/a//b",
+                "/a/..", "/a%2fb", "/a\\b", "/a?b", "/a#b", "/a b", "/" + "a".repeat(255)}) {
+            assertThatThrownBy(() -> service.getEditorialPageByPath(path))
+                    .isInstanceOf(ContentNotFoundException.class);
+        }
+        verifyNoInteractions(directusContentClient, contentCacheService);
+    }
+
+    @Test
+    void getEditorialPageByPath_rejectsMappedSlugBeforeHydration() {
+        String path = "/editorial";
+        var directusPage = new DirectusContentClient.DirectusPage(
+                72, "DeLiVeRy", path, "Editorial title", "content",
+                null, null, null, null, null, null
+        );
+        when(directusContentClient.fetchPublishedPageByPath(path)).thenReturn(directusPage);
+
+        assertThatThrownBy(() -> service.getEditorialPageByPath(path))
+                .isInstanceOf(ContentNotFoundException.class);
+        verify(directusContentClient).fetchPublishedPageByPath(path);
+        verifyNoMoreInteractions(directusContentClient);
+        verifyNoInteractions(contentCacheService);
     }
 
     @Test
@@ -135,7 +201,7 @@ class DirectusContentServiceTest {
                 new DirectusContentClient.DirectusFileAsset("card-image", "Guarantee title", "Ships safely", 640, 480, "card.jpg", "image/jpeg"),
                 new DirectusContentClient.DirectusFileAsset("card-image-2", "Fallback title", "Fallback description", 320, 240, "card-2.jpg", "image/jpeg")
         ));
-        when(directusContentClient.assetUrl(anyString())).thenAnswer(invocation -> "http://cms.test/assets/" + invocation.getArgument(0));
+        when(directusContentClient.publishedAssetUrl(anyString())).thenAnswer(invocation -> "http://cms.test/storefront-ops-bridge/published-media/" + invocation.getArgument(0));
 
         ContentModels.Page page = service.getPageBySlug(" Delivery ");
 
@@ -151,16 +217,18 @@ class DirectusContentServiceTest {
 
         assertThat(cacheKeyCaptor.getValue()).isEqualTo("page:delivery");
         assertThat(page.slug()).isEqualTo("delivery");
-        assertThat(page.seoImage().url()).isEqualTo("http://cms.test/assets/seo-asset");
+        assertThat(page.seoImage().url()).isEqualTo("http://cms.test/storefront-ops-bridge/published-media/seo-asset");
         assertThat(page.seoImage().alt()).isEqualTo("SEO share");
         assertThat(page.sections()).extracting(ContentModels.PageSection::internalName)
                 .containsExactly("Hero", "Body");
         assertThat(page.sections().getFirst().image().alt()).isEqualTo("Hero alt override");
-        assertThat(page.sections().getFirst().mobileImage().url()).isEqualTo("http://cms.test/assets/hero-mobile");
+        assertThat(page.sections().getFirst().image().url()).isEqualTo("http://cms.test/storefront-ops-bridge/published-media/hero-image");
+        assertThat(page.sections().getFirst().mobileImage().url()).isEqualTo("http://cms.test/storefront-ops-bridge/published-media/hero-mobile");
         assertThat(page.sections().getFirst().mobileImage().width()).isNull();
         assertThat(page.sections().getFirst().items()).extracting(ContentModels.PageSectionItem::title)
                 .containsExactly("Natural fabrics", "Guarantee");
         assertThat(page.sections().getFirst().items().getFirst().image().alt()).isEqualTo("Card alt override");
+        assertThat(page.sections().getFirst().items().getFirst().image().url()).isEqualTo("http://cms.test/storefront-ops-bridge/published-media/card-image-2");
         assertThat(page.sections().getFirst().items().get(1).image().alt()).isEqualTo("Ships safely");
     }
 
@@ -201,7 +269,7 @@ class DirectusContentServiceTest {
                 )
         );
         when(directusContentClient.fetchFiles(any())).thenThrow(new IllegalStateException("Directus files unavailable"));
-        when(directusContentClient.assetUrl("og-image")).thenReturn("http://cms.test/assets/og-image");
+        when(directusContentClient.publishedAssetUrl("og-image")).thenReturn("http://cms.test/storefront-ops-bridge/published-media/og-image");
 
         ContentModels.SiteSettings settings = service.getSiteSettings();
 
@@ -215,7 +283,7 @@ class DirectusContentServiceTest {
 
         assertThat(cacheKeyCaptor.getValue()).isEqualTo("site-settings");
         assertThat(settings.defaultOgImage()).isNotNull();
-        assertThat(settings.defaultOgImage().url()).isEqualTo("http://cms.test/assets/og-image");
+        assertThat(settings.defaultOgImage().url()).isEqualTo("http://cms.test/storefront-ops-bridge/published-media/og-image");
         assertThat(settings.defaultOgImage().width()).isNull();
         assertThat(settings.defaultOgImage().alt()).isEmpty();
         assertThat(settings.announcementBanner()).isNotNull();

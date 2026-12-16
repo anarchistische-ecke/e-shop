@@ -10,6 +10,7 @@ import com.example.customer.domain.Customer;
 import com.example.customer.service.CustomerService;
 import com.example.order.domain.Order;
 import com.example.order.service.OrderService;
+import com.example.order.service.PromoCodeLimitReachedException;
 import com.example.payment.domain.Payment;
 import com.example.payment.service.PaymentService;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -212,6 +213,15 @@ public class OrderController {
         ));
     }
 
+    @ExceptionHandler(PromoCodeLimitReachedException.class)
+    public ResponseEntity<ApiError> handlePromoCodeLimitReached() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(
+                "CHECKOUT_PROMO_LIMIT_REACHED",
+                "Лимит промокода исчерпан. Откройте корзину, чтобы удалить промокод и проверить сумму заказа.",
+                false, List.of()
+        ));
+    }
+
     static class CheckoutCartChangedException extends RuntimeException {}
 
     @PostMapping("/admin-link")
@@ -257,8 +267,8 @@ public class OrderController {
             boolean alreadySent = directusAdminService.isManagerPaymentLinkSent(existingOrder.getId());
             boolean emailSent = alreadySent;
             if (shouldSend && !alreadySent) {
-                emailService.sendOrderCreatedEmail(existingOrder, request.receiptEmail, buildOrderUrl(request.orderPageUrl, existingOrder));
-                emailSent = true;
+                emailSent = emailService.sendOrderCreatedEmail(existingOrder, request.receiptEmail,
+                        buildOrderUrl(request.orderPageUrl, existingOrder));
             }
             directusAdminService.recordManagerPaymentLink(existingOrder, managerSubject, jwt.getClaimAsString("email"), emailSent);
             return ResponseEntity.ok(toOrderLinkResponse(existingOrder, request.orderPageUrl, emailSent));
@@ -280,10 +290,9 @@ public class OrderController {
             orderBound = true;
             recordOrderCreated(order);
             directusAdminService.recordManagerPaymentLink(order, managerSubject, jwt.getClaimAsString("email"), false);
-            boolean emailSent = false;
-            if (shouldSend) {
-                emailService.sendOrderCreatedEmail(order, request.receiptEmail, buildOrderUrl(request.orderPageUrl, order));
-                emailSent = true;
+            boolean emailSent = shouldSend && emailService.sendOrderCreatedEmail(order, request.receiptEmail,
+                    buildOrderUrl(request.orderPageUrl, order));
+            if (emailSent) {
                 directusAdminService.recordManagerPaymentLink(order, managerSubject, jwt.getClaimAsString("email"), true);
             }
             return ResponseEntity.status(HttpStatus.CREATED)

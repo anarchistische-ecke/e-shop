@@ -31,15 +31,11 @@ The module remains the embedded Directus back-office shell, but shared concerns 
 
 Domain shell components live under `src/components/tabs/`. Keep API calls, cache invalidation, dirty-state decisions, and route persistence in the parent module or composables; tab components should receive existing state/forms and callbacks as props.
 
-## Preview
+## Storefront links and draft preview
 
-Storefront Ops reads `STOREFRONT_OPS_PREVIEW_BASE_URL` from the endpoint access profile and exposes preview buttons for:
+Storefront Ops reads `STOREFRONT_OPS_PREVIEW_BASE_URL` from the endpoint access profile. In Products and Categories, **Открыть на витрине** opens the canonical public page in a new tab. That page renders published overlays. The optional legacy Home panel also opens its canonical storefront page. These links retain the `cmsPreview=1` query marker.
 
-- home page content
-- product storefront pages
-- category storefront pages
-
-Preview URLs open the canonical storefront route with `cmsPreview=1`. The storefront must honor that flag and call authenticated `/content/preview/*` APIs for draft-specific rendering; otherwise the link still opens the live route for layout verification.
+Native Directus Live Preview establishes an authenticated session for pages, campaigns, and banners. The signed session and its item-level access check control access to those drafts.
 
 ## Cache Invalidation
 

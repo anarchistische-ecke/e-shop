@@ -31,9 +31,12 @@ public class MarketingContentController {
             @RequestParam(value = "placement", required = false) String placement,
             @RequestParam(value = "limit", required = false) Integer limit
     ) {
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .body(marketingContentService.getActiveCampaigns(placement, limit));
+        var selection = marketingContentService.getActiveCampaignsWithBoundary(placement, limit);
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok().cacheControl(CacheControl.noStore());
+        if (selection.nextBoundary() != null) {
+            response.header("X-CMS-Campaign-Next-Boundary", selection.nextBoundary().toInstant().toString());
+        }
+        return response.body(selection.campaigns());
     }
 
     @GetMapping("/campaigns/{slug}")

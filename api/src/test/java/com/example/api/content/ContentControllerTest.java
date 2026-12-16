@@ -79,6 +79,31 @@ class ContentControllerTest {
     }
 
     @Test
+    void getEditorialPageByPath_returnsExactPathAndNoStore() throws Exception {
+        String path = "/editorial/Статья/";
+        when(contentService.getEditorialPageByPath(path)).thenReturn(new ContentModels.Page(
+                "editorial-slug", path, "Editorial title", "content",
+                null, null, null, null, null, null, List.of()
+        ));
+
+        mockMvc.perform(get("/content/editorial-page").param("path", path))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.path").value(path));
+    }
+
+    @Test
+    void getEditorialPageByPath_missingResultReturnsNotFoundAndNoStore() throws Exception {
+        when(contentService.getEditorialPageByPath("/missing"))
+                .thenThrow(new ContentNotFoundException("Editorial page not found"));
+
+        mockMvc.perform(get("/content/editorial-page").param("path", "/missing"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"));
+    }
+
+    @Test
     void getSiteSettings_serializesMediaAsset() throws Exception {
         when(contentService.getSiteSettings()).thenReturn(new ContentModels.SiteSettings(
                 "Cozyhome",

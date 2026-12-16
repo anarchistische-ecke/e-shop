@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -28,6 +29,12 @@ public class DirectusContentService implements ContentService {
     };
     private static final TypeReference<ContentModels.Page> PAGE_TYPE = new TypeReference<>() {
     };
+    private static final int MAX_EDITORIAL_PATH_LENGTH = 255;
+    private static final String EDITORIAL_SEGMENT = "[\\p{L}\\p{M}\\p{N}_~-]+";
+    private static final Pattern EDITORIAL_PATH = Pattern.compile("/" + EDITORIAL_SEGMENT + "(?:/" + EDITORIAL_SEGMENT + ")*/?");
+    private static final Set<String> RESERVED_PAGE_SLUGS = Set.of(
+            "home", "about", "delivery", "payment", "production", "legal", "bonuses"
+    );
 
     private final DirectusContentClient directusContentClient;
     private final DirectusContentCacheService contentCacheService;
@@ -131,6 +138,52 @@ public class DirectusContentService implements ContentService {
     }
 
     @Override
+    public List<String> getEditorialIndexPaths() {
+        var publishedPages = directusContentClient.listPublishedEditorialIndexPages().stream()
+                .filter(page -> "published".equals(page.status()) && isEditorialPath(page.path()))
+                .toList();
+        Map<String, Long> countsByPath = publishedPages.stream()
+                .collect(Collectors.groupingBy(
+                        DirectusContentClient.DirectusEditorialIndexPage::path, Collectors.counting()
+                ));
+        return publishedPages.stream()
+                .filter(page -> countsByPath.get(page.path()) == 1L)
+                .filter(page -> isEditorialSlug(page.slug()) && isEditorialIndexable(page.robots()))
+                .map(DirectusContentClient.DirectusEditorialIndexPage::path)
+                .sorted()
+                .toList();
+    }
+
+    private boolean isEditorialPath(String path) {
+        return path != null && path.length() <= MAX_EDITORIAL_PATH_LENGTH && EDITORIAL_PATH.matcher(path).matches();
+    }
+
+    private boolean isEditorialSlug(String slug) {
+        return StringUtils.hasText(slug) && !RESERVED_PAGE_SLUGS.contains(slug.trim().toLowerCase(Locale.ROOT));
+    }
+
+    private boolean isEditorialIndexable(String robots) {
+        if (!StringUtils.hasText(robots)) return true;
+        for (String directive : robots.toLowerCase(Locale.ROOT).split("[,\\s]+")) {
+            if ("noindex".equals(directive) || "none".equals(directive)) return false;
+        }
+        return true;
+    }
+
+    @Override
+    public ContentModels.Page getEditorialPageByPath(String path) {
+        if (!isEditorialPath(path)) {
+            throw new ContentNotFoundException("Editorial page not found");
+        }
+
+        DirectusContentClient.DirectusPage page = directusContentClient.fetchPublishedPageByPath(path);
+        if (page.id() == null || page.id() <= 0 || !isEditorialSlug(page.slug())) {
+            throw new ContentNotFoundException("Editorial page not found");
+        }
+        return resolveCampaignSlots(loadPage(page, ContentAccessMode.PUBLISHED));
+    }
+
+    @Override
     public ContentModels.Page getPreviewPageBySlug(String slug) {
         if (!StringUtils.hasText(slug)) {
             throw new IllegalArgumentException("Page slug is required");
@@ -161,7 +214,7 @@ public class DirectusContentService implements ContentService {
                 item.copyrightStartYear(),
                 item.defaultSeoTitleSuffix(),
                 item.defaultSeoDescription(),
-                toMediaAsset(item.defaultOgImage(), null, fileAssetsById),
+                toMediaAsset(item.defaultOgImage(), null, fileAssetsById, accessMode),
                 announcement,
                 item.publishedAt()
         );
@@ -283,7 +336,10 @@ public class DirectusContentService implements ContentService {
     }
 
     private ContentModels.Page loadPage(String slug, ContentAccessMode accessMode) {
-        var page = directusContentClient.fetchPageBySlug(slug, accessMode);
+        return loadPage(directusContentClient.fetchPageBySlug(slug, accessMode), accessMode);
+    }
+
+    private ContentModels.Page loadPage(DirectusContentClient.DirectusPage page, ContentAccessMode accessMode) {
         var sections = directusContentClient.fetchPageSections(page.id(), accessMode);
         var sectionItems = directusContentClient.fetchPageSectionItems(
                         sections.stream()
@@ -302,8 +358,14 @@ public class DirectusContentService implements ContentService {
         );
         Map<Integer, List<ContentModels.LegalDocumentSummary>> legalBySection =
                 loadSectionLegalDocuments(sectionIds, accessMode);
+        List<Integer> bannerSectionIds = sections.stream()
+                .filter(section -> "banner_group".equals(section.sectionType())
+                        || "image_banner".equals(section.sectionType()))
+                .map(DirectusContentClient.DirectusPageSection::id)
+                .filter(id -> id != null && id > 0)
+                .toList();
         Map<Integer, List<MarketingContentModels.Creative>> bannersBySection =
-                loadSectionBanners(sectionIds, accessMode);
+                loadSectionBanners(bannerSectionIds, accessMode);
 
         Set<String> fileIds = new LinkedHashSet<>();
         addFileId(fileIds, page.seoImage());
@@ -324,7 +386,7 @@ public class DirectusContentService implements ContentService {
                                         htmlSanitizer.sanitize(item.description()),
                                         item.label(),
                                         safeUrl(item.url()),
-                                        toMediaAsset(item.image(), item.imageAlt(), fileAssetsById),
+                                        toMediaAsset(item.image(), item.imageAlt(), fileAssetsById, accessMode),
                                         resolvedReferenceKind(item),
                                         resolvedReferenceKey(item),
                                         item.sort(),
@@ -353,8 +415,8 @@ public class DirectusContentService implements ContentService {
                         section.title(),
                         section.accent(),
                         htmlSanitizer.sanitize(section.body()),
-                        toMediaAsset(section.image(), section.imageAlt(), fileAssetsById),
-                        toMediaAsset(section.mobileImage(), section.mobileImageAlt(), fileAssetsById),
+                        toMediaAsset(section.image(), section.imageAlt(), fileAssetsById, accessMode),
+                        toMediaAsset(section.mobileImage(), section.mobileImageAlt(), fileAssetsById, accessMode),
                         section.primaryCtaLabel(),
                         safeUrl(section.primaryCtaUrl()),
                         section.secondaryCtaLabel(),
@@ -382,7 +444,7 @@ public class DirectusContentService implements ContentService {
                 page.summary(),
                 page.seoTitle(),
                 page.seoDescription(),
-                toMediaAsset(page.seoImage(), null, fileAssetsById),
+                toMediaAsset(page.seoImage(), null, fileAssetsById, accessMode),
                 page.publishedAt(),
                 sectionModels,
                 firstText(page.robots(), "index,follow")
@@ -581,7 +643,8 @@ public class DirectusContentService implements ContentService {
     private ContentModels.MediaAsset toMediaAsset(
             String fileId,
             String altOverride,
-            Map<String, DirectusContentClient.DirectusFileAsset> fileAssetsById
+            Map<String, DirectusContentClient.DirectusFileAsset> fileAssetsById,
+            ContentAccessMode accessMode
     ) {
         if (!StringUtils.hasText(fileId)) {
             return null;
@@ -589,10 +652,13 @@ public class DirectusContentService implements ContentService {
 
         String normalizedFileId = fileId.trim();
         DirectusContentClient.DirectusFileAsset fileAsset = fileAssetsById.get(normalizedFileId);
+        String url = accessMode.isPreview()
+                ? directusContentClient.assetUrl(normalizedFileId)
+                : directusContentClient.publishedAssetUrl(normalizedFileId);
 
         return new ContentModels.MediaAsset(
                 normalizedFileId,
-                directusContentClient.assetUrl(normalizedFileId),
+                url,
                 fileAsset != null ? fileAsset.width() : null,
                 fileAsset != null ? fileAsset.height() : null,
                 firstText(

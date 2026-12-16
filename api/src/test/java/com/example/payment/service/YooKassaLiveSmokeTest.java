@@ -1,13 +1,25 @@
 package com.example.payment.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.util.ReflectionUtils;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
+import java.io.IOException;
+import java.lang.reflect.Field;
 import java.math.BigDecimal;
+import java.net.HttpURLConnection;
+import java.net.URI;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -18,20 +30,17 @@ import static org.assertj.core.api.Assertions.fail;
 class YooKassaLiveSmokeTest {
 
     private static final String TEST_CARD_NO_3DS = "5555555555554444";
+    private static final String DEFAULT_BASE_URL = "https://api.yookassa.ru/v3";
 
     @Test
     void liveTestContourPaymentReceiptAndPartialRefundReceipt() throws Exception {
         Assumptions.assumeTrue("true".equalsIgnoreCase(System.getenv("RUN_YOOKASSA_LIVE_TESTS")),
                 "Set RUN_YOOKASSA_LIVE_TESTS=true to run the YooKassa test-contour smoke test.");
-        String shopId = envOrDefault("YOOKASSA_SHOP_ID", "1348143");
+        String shopId = System.getenv("YOOKASSA_SHOP_ID");
         String secretKey = System.getenv("YOOKASSA_SECRET_KEY");
-        Assumptions.assumeTrue(StringUtils.hasText(shopId), "YOOKASSA_SHOP_ID is required.");
-        Assumptions.assumeTrue(StringUtils.hasText(secretKey), "YOOKASSA_SECRET_KEY is required.");
-
-        YooKassaClient client = new YooKassaClient(new RestTemplate());
-        ReflectionTestUtils.setField(client, "baseUrl", envOrDefault("YOOKASSA_BASE_URL", "https://api.yookassa.ru/v3"));
-        ReflectionTestUtils.setField(client, "shopId", shopId);
-        ReflectionTestUtils.setField(client, "secretKey", secretKey);
+        String baseUrl = System.getenv("YOOKASSA_BASE_URL");
+        YooKassaClient client = confirmedTestClient(newRestTemplate(),
+                StringUtils.hasText(baseUrl) ? baseUrl : DEFAULT_BASE_URL, shopId, secretKey);
 
         String publicToken = UUID.randomUUID().toString();
         YooKassaClient.CreatePaymentRequest paymentRequest = new YooKassaClient.CreatePaymentRequest();
@@ -89,6 +98,80 @@ class YooKassaLiveSmokeTest {
                 .isIn("pending", "succeeded");
     }
 
+    static YooKassaClient confirmedTestClient(RestTemplate restTemplate, String baseUrl,
+                                              String shopId, String secretKey) {
+        if (!StringUtils.hasText(shopId) || !StringUtils.hasText(secretKey)) {
+            throw new IllegalStateException("Set YOOKASSA_SHOP_ID and YOOKASSA_SECRET_KEY for the test shop.");
+        }
+        String accountId = shopId.trim();
+        String key = secretKey.trim();
+        String endpoint = normalizeBaseUrl(baseUrl);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBasicAuth(accountId, key);
+        headers.setAccept(List.of(MediaType.APPLICATION_JSON));
+
+        ResponseEntity<JsonNode> response;
+        try {
+            response = restTemplate.exchange(URI.create(endpoint + "/me"), HttpMethod.GET,
+                    new HttpEntity<>(headers), JsonNode.class);
+        } catch (RestClientResponseException error) {
+            throw new IllegalStateException("YooKassa test-shop preflight returned HTTP " + error.getStatusCode().value());
+        } catch (RestClientException error) {
+            throw new IllegalStateException("YooKassa test-shop preflight request failed.");
+        }
+        JsonNode body = response.getBody();
+        if (!response.getStatusCode().is2xxSuccessful() || body == null
+                || !accountId.equals(body.path("account_id").textValue())
+                || !body.path("test").isBoolean() || !body.path("test").booleanValue()) {
+            throw new IllegalStateException("YooKassa preflight did not confirm the configured shop is a test shop.");
+        }
+
+        YooKassaClient client = new YooKassaClient(restTemplate);
+        setClientField(client, "baseUrl", endpoint);
+        setClientField(client, "shopId", accountId);
+        setClientField(client, "secretKey", key);
+        return client;
+    }
+
+    private static void setClientField(YooKassaClient client, String name, String value) {
+        Field field = ReflectionUtils.findField(YooKassaClient.class, name);
+        ReflectionUtils.makeAccessible(field);
+        ReflectionUtils.setField(field, client, value);
+    }
+
+    private static RestTemplate newRestTemplate() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory() {
+            @Override
+            protected void prepareConnection(HttpURLConnection connection, String httpMethod) throws IOException {
+                super.prepareConnection(connection, httpMethod);
+                connection.setInstanceFollowRedirects(false);
+            }
+        };
+        factory.setConnectTimeout(10_000);
+        factory.setReadTimeout(15_000);
+        return new RestTemplate(factory);
+    }
+
+    private static String normalizeBaseUrl(String baseUrl) {
+        String normalized = baseUrl.trim().replaceFirst("/+$", "");
+        if (DEFAULT_BASE_URL.equals(normalized) || "https://api.yookassa.ru:443/v3".equals(normalized)) {
+            return DEFAULT_BASE_URL;
+        }
+        URI uri;
+        try {
+            uri = URI.create(normalized);
+        } catch (IllegalArgumentException error) {
+            throw new IllegalStateException("Invalid YOOKASSA_BASE_URL.");
+        }
+        if ("http".equals(uri.getScheme()) && ("127.0.0.1".equals(uri.getHost()) || "[::1]".equals(uri.getHost()))
+                && uri.getPort() > 0 && uri.getPort() <= 65535 && uri.getRawUserInfo() == null
+                && uri.getRawQuery() == null && uri.getRawFragment() == null
+                && uri.getRawPath().matches("(/[A-Za-z0-9_-]+)*")) {
+            return normalized;
+        }
+        throw new IllegalStateException("YOOKASSA_BASE_URL must point to the official API or an HTTP loopback test server.");
+    }
+
     private YooKassaClient.CreatePaymentResponse createPayment(YooKassaClient client,
                                                               YooKassaClient.CreatePaymentRequest request,
                                                               String idempotencyKey) {
@@ -98,9 +181,7 @@ class YooKassaLiveSmokeTest {
             assertThat(response.id).isNotBlank();
             return response;
         } catch (RestClientResponseException error) {
-            fail("YooKassa test-contour payment creation failed. Verify test shop credentials, test-card support, and receipt settings. Response: "
-                    + error.getResponseBodyAsString());
-            throw error;
+            return fail("YooKassa test-contour payment creation returned HTTP " + error.getStatusCode().value());
         }
     }
 
@@ -112,9 +193,7 @@ class YooKassaLiveSmokeTest {
             assertThat(response).isNotNull();
             return response;
         } catch (RestClientResponseException error) {
-            fail("YooKassa test-contour refund creation failed. Verify test shop refund and receipt settings. Response: "
-                    + error.getResponseBodyAsString());
-            throw error;
+            return fail("YooKassa test-contour refund creation returned HTTP " + error.getStatusCode().value());
         }
     }
 
@@ -167,10 +246,5 @@ class YooKassaLiveSmokeTest {
         item.paymentSubject = "commodity";
         receipt.items = List.of(item);
         return receipt;
-    }
-
-    private String envOrDefault(String key, String fallback) {
-        String value = System.getenv(key);
-        return StringUtils.hasText(value) ? value.trim() : fallback;
     }
 }
