@@ -250,6 +250,7 @@ public class PaymentService {
                 payment.getProviderPaymentId(),
                 payment.getMethod(),
                 payment.getStatus(),
+                payment.getConfirmationType(),
                 payment.getAmount(),
                 payment.getReceiptRegistration(),
                 payment.getReceiptUrl(),

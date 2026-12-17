@@ -102,7 +102,7 @@ public class PaymentController {
                 resolveCheckoutDescription(providerName, confirmationMode),
                 resolveResumePaymentLabel(providerName, confirmationMode),
                 confirmationMode,
-                yooKassaEnabled && "EMBEDDED".equals(confirmationMode),
+                selectable || (yooKassaEnabled && "EMBEDDED".equals(confirmationMode)),
                 safeValue(publicWidgetScriptUrl, "https://yookassa.ru/checkout-widget/v1/checkout-widget.js"),
                 selectable ? CheckoutMethod.codes() : List.of("CARD", "SBP"),
                 selectable,

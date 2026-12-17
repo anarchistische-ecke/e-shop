@@ -274,6 +274,7 @@ class DirectusAdminServiceRefundTest {
                 "yookassa-payment-1",
                 "YOOKASSA",
                 status,
+                "REDIRECT",
                 Money.of(420000, "RUB"),
                 receiptRegistration,
                 null,

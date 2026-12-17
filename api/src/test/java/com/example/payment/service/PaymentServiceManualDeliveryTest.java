@@ -148,6 +148,7 @@ class PaymentServiceManualDeliveryTest {
         response.status = "pending";
         response.confirmation = method == null ? YooKassaClient.Confirmation.embedded()
                 : YooKassaClient.Confirmation.redirect("https://example.test/order/public-token");
+        if (method == null) response.confirmation.confirmationToken = "fixture-widget-token";
         when(yooKassaClient.createPayment(any(YooKassaClient.CreatePaymentRequest.class), eq("order-key")))
                 .thenReturn(response);
         when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> {
@@ -177,6 +178,13 @@ class PaymentServiceManualDeliveryTest {
         if (method == null) {
             assertNull(request.paymentMethodData);
             assertEquals("embedded", request.confirmation.type);
+            when(paymentRepository.findTopByOrderIdOrderByPaymentDateDesc(orderId)).thenReturn(Optional.of(payment));
+            assertEquals("EMBEDDED", service.getPaymentSummary(orderId).confirmationType());
+            Payment resumed = service.createYooKassaPayment(orderId, "buyer@example.test",
+                    "https://example.test/order/public-token", "retry", false, null, "EMBEDDED", null);
+            assertEquals("fixture-widget-token", resumed.getConfirmationToken());
+            assertEquals(payment.getId(), resumed.getId());
+            verify(yooKassaClient, org.mockito.Mockito.times(1)).createPayment(any(), any());
         } else {
             assertEquals("redirect", request.confirmation.type);
             assertEquals(expected, request.paymentMethodData.type);
