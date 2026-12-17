@@ -468,6 +468,47 @@ test.describe('Storefront Ops layout mobile dirty state', () => {
   });
 });
 
+test('order list badges use status colors while pending stays neutral', async ({ page }) => {
+  await installStorefrontOpsMocks(page);
+  await page.route((url) => url.pathname === '/storefront-ops-bridge/admin/orders', (route) => {
+    const sampleOrders = [
+      { ...orderSummary, id: 'badge-paid', receiptEmail: 'paid@example.test', status: 'PAID' },
+      { ...orderSummary, id: 'badge-cancelled', receiptEmail: 'cancelled@example.test', status: 'CANCELLED' },
+      { ...orderSummary, id: 'badge-archived', receiptEmail: 'archived@example.test', status: 'PAID', archivedAt: '2025-01-01T00:00:00.000Z' },
+      { ...orderSummary, id: 'badge-pending', receiptEmail: 'pending@example.test', status: 'PENDING' },
+    ];
+    return json(route, { items: sampleOrders });
+  });
+  await login(page);
+  await openStorefrontOps(page, 'tab=orders');
+
+  const badges = page.locator('.order-row .pill');
+  await expect(badges).toHaveText(['Оплачен', 'Отменен', 'В архиве', 'Ожидает оплаты']);
+  const [paid, cancelled, archived] = await badges.evaluateAll((elements) => elements.slice(0, 3).map((pill) => {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    context.fillStyle = getComputedStyle(pill).backgroundColor;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+    return { r, g, b };
+  }));
+
+  expect(paid.g).toBeGreaterThan(paid.r);
+  expect(paid.g).toBeGreaterThan(paid.b);
+  expect(cancelled.r).toBeGreaterThan(cancelled.g);
+  expect(cancelled.r).toBeGreaterThan(cancelled.b);
+  expect(Math.max(archived.r, archived.g, archived.b) - Math.min(archived.r, archived.g, archived.b)).toBeLessThan(12);
+  const neutral = await page.locator('.storefront-ops.workspace').evaluate((workspace) => {
+    const pill = document.createElement('span');
+    pill.className = 'pill pill-neutral';
+    workspace.append(pill);
+    const color = getComputedStyle(pill).backgroundColor;
+    pill.remove();
+    return color;
+  });
+  await expect(badges.last()).toHaveCSS('background-color', neutral);
+});
+
 test.describe('Storefront Ops touch order navigation', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

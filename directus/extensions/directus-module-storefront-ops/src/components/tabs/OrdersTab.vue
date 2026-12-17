@@ -33,7 +33,7 @@
         >
           <div class="list-card-head">
             <strong>{{ order.receiptEmail || order.id }}</strong>
-            <span class="pill" :class="isOrderArchived(order) ? 'pill-muted' : 'pill-neutral'">
+            <span class="pill pill-neutral" :data-status="isOrderArchived(order) ? 'ARCHIVED' : order.status">
               {{ isOrderArchived(order) ? 'В архиве' : orderStatusLabel(order.status) }}
             </span>
           </div>
@@ -436,6 +436,23 @@ defineProps(STOREFRONT_OPS_TAB_PROP_KEYS);
 </script>
 
 <style scoped>
+.order-row .pill:is([data-status="PAID"], [data-status="CANCELLED"], [data-status="ARCHIVED"]) {
+  background: color-mix(in srgb, var(--badge-color) 18%, var(--theme--background));
+  color: color-mix(in srgb, var(--badge-color) 53%, var(--theme--foreground-accent));
+}
+
+.order-row .pill[data-status="PAID"] {
+  --badge-color: #13a34c;
+}
+
+.order-row .pill[data-status="CANCELLED"] {
+  --badge-color: #e53840;
+}
+
+.order-row .pill[data-status="ARCHIVED"] {
+  --badge-color: #858585;
+}
+
 .order-full-id {
   position: absolute;
   width: 1px;
