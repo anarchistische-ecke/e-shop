@@ -48,6 +48,27 @@ import static org.mockito.Mockito.when;
 class OrderControllerCheckoutTest {
 
     @Test
+    void publicOrderOnlyShowsTrackingForItsOwnShipment() {
+        OrderService orders = mock(OrderService.class);
+        NotificationOrchestrator notices = mock(NotificationOrchestrator.class);
+        var shipments = mock(com.example.shipment.repository.ShipmentRepository.class);
+        var controller = new OrderController(orders, mock(CustomerService.class), mock(PaymentService.class),
+                mock(EmailService.class), mock(DirectusAdminService.class), notices);
+        controller.setShipmentRepository(shipments);
+        Order order = new Order(UUID.randomUUID(), "SHIPPED", Money.of(4200, "RUB"));
+        order.setId(UUID.randomUUID());
+        order.setShipmentId(UUID.randomUUID());
+        when(orders.findByPublicToken("token")).thenReturn(order);
+        var shipment = new com.example.shipment.domain.Shipment(UUID.randomUUID(), "carrier", "number");
+        when(shipments.findById(order.getShipmentId())).thenReturn(java.util.Optional.of(shipment));
+        assertThat(controller.getOrderByToken("token").getBody().getShipping()).isNull();
+        shipment.setOrderId(order.getId());
+        when(notices.trackingUrl("carrier", "number")).thenReturn("https://example.test/track/number");
+        assertThat(controller.getOrderByToken("token").getBody().getShipping())
+                .isEqualTo(new Order.ShippingSummary("carrier", "number", "https://example.test/track/number"));
+    }
+
+    @Test
     void checkoutNormalizesLocalNumbersAndValidatesOptionalPostalCode() {
         try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
             var validator = factory.getValidator();

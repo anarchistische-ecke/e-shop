@@ -259,6 +259,19 @@ public class Order extends BaseEntity {
     @Transient
     private Object paymentSummary;
 
+    @Transient
+    private ShippingSummary shipping;
+
+    public record ShippingSummary(String carrier, String trackingNumber, String trackingUrl) {}
+
+    public ShippingSummary getShipping() {
+        return shipping;
+    }
+
+    public void setShipping(ShippingSummary shipping) {
+        this.shipping = shipping;
+    }
+
     public Order() {
     }
 

@@ -11,6 +11,7 @@ import com.example.customer.service.CustomerService;
 import com.example.order.domain.Order;
 import com.example.order.service.OrderService;
 import com.example.order.service.PromoCodeLimitReachedException;
+import com.example.shipment.repository.ShipmentRepository;
 import com.example.payment.domain.Payment;
 import com.example.payment.service.PaymentService;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -65,6 +66,12 @@ public class OrderController {
     private final MagicLinkService magicLinkService;
     private final MetrikaOutboxService metrikaOutboxService;
     private final ObjectMapper objectMapper;
+    private ShipmentRepository shipmentRepository;
+
+    @Autowired
+    void setShipmentRepository(ShipmentRepository shipmentRepository) {
+        this.shipmentRepository = shipmentRepository;
+    }
 
     @Value("${app.public-base-url:}")
     private String publicBaseUrl;
@@ -320,7 +327,11 @@ public class OrderController {
     @GetMapping("/me")
     public ResponseEntity<List<Order>> getMyOrders(@AuthenticationPrincipal Jwt jwt) {
         Customer customer = resolveCustomer(jwt);
-        return ResponseEntity.ok(attachPaymentSummaries(orderService.getOrdersByCustomerId(customer.getId())));
+        List<Order> orders = attachPaymentSummaries(orderService.getOrdersByCustomerId(customer.getId()));
+        if (orders != null) {
+            orders.forEach(this::attachShipping);
+        }
+        return ResponseEntity.ok(orders);
     }
 
     @GetMapping
@@ -337,6 +348,7 @@ public class OrderController {
     @GetMapping("/public/{token}")
     public ResponseEntity<Order> getOrderByToken(@PathVariable String token) {
         Order order = orderService.findByPublicToken(token);
+        attachShipping(order);
         return ResponseEntity.ok(attachPaymentSummary(order));
     }
 
@@ -376,6 +388,7 @@ public class OrderController {
             directusAdminService.markManagerPaymentLinkPaid(updated.getId());
             recordOrderPaid(updated);
         }
+        attachShipping(updated);
         return ResponseEntity.ok(attachPaymentSummary(updated));
     }
 
@@ -804,6 +817,17 @@ public class OrderController {
         }
         orders.forEach(this::attachPaymentSummary);
         return orders;
+    }
+
+    private void attachShipping(Order order) {
+        if (order == null || order.getShipmentId() == null || order.getId() == null) {
+            return;
+        }
+        shipmentRepository.findById(order.getShipmentId())
+                .filter(shipment -> order.getId().equals(shipment.getOrderId()))
+                .ifPresent(shipment -> order.setShipping(new Order.ShippingSummary(
+                        shipment.getCarrier(), shipment.getTrackingNumber(),
+                        notificationOrchestrator.trackingUrl(shipment.getCarrier(), shipment.getTrackingNumber()))));
     }
 
     private Order attachPaymentSummary(Order order) {
