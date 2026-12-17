@@ -19,7 +19,7 @@
         "icon": "campaign",
         "item_duplication_fields": null,
         "note": "Плашки объявлений и промо-баннеры.",
-        "preview_url": "/storefront-ops-bridge/cms-preview/banner/{{id}}?version={{version}}",
+        "preview_url": "/storefront-ops-bridge/cms-preview/banner/{{id}}?version={{$version}}",
         "singleton": false,
         "sort": null,
         "sort_field": "sort",
@@ -54,7 +54,7 @@
         "icon": "campaign",
         "item_duplication_fields": null,
         "note": "Маркетинговая подача. Скидки и право применения остаются в коммерческом модуле.",
-        "preview_url": "/storefront-ops-bridge/cms-preview/campaign/{{id}}?version={{version}}",
+        "preview_url": "/storefront-ops-bridge/cms-preview/campaign/{{id}}?version={{$version}}",
         "singleton": false,
         "sort": null,
         "sort_field": "sort",
@@ -334,7 +334,7 @@
         "icon": "article",
         "item_duplication_fields": null,
         "note": "Редакционные и сервисные страницы с маршрутами.",
-        "preview_url": "/storefront-ops-bridge/cms-preview/page/{{id}}?version={{version}}",
+        "preview_url": "/storefront-ops-bridge/cms-preview/page/{{id}}?version={{$version}}",
         "singleton": false,
         "sort": null,
         "sort_field": null,
@@ -756,6 +756,55 @@
     },
     {
       "collection": "banner",
+      "field": "internal_name",
+      "type": "string",
+      "meta": {
+        "collection": "banner",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "internal_name",
+        "group": null,
+        "hidden": false,
+        "interface": "input",
+        "note": "Внутреннее название, не показывается покупателям.",
+        "options": null,
+        "readonly": false,
+        "required": true,
+        "searchable": true,
+        "sort": 1,
+        "special": null,
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Служебное название"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "half"
+      },
+      "schema": {
+        "name": "internal_name",
+        "table": "banner",
+        "data_type": "character varying",
+        "default_value": null,
+        "max_length": 255,
+        "numeric_precision": null,
+        "numeric_scale": null,
+        "is_nullable": false,
+        "is_unique": false,
+        "is_indexed": false,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
+    },
+    {
+      "collection": "banner",
       "field": "status",
       "type": "string",
       "meta": {
@@ -791,7 +840,7 @@
         "readonly": false,
         "required": true,
         "searchable": true,
-        "sort": 1,
+        "sort": 2,
         "special": null,
         "translations": [
           {
@@ -840,7 +889,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 2,
+        "sort": 3,
         "special": null,
         "translations": [
           {
@@ -858,123 +907,6 @@
         "data_type": "timestamp with time zone",
         "default_value": null,
         "max_length": null,
-        "numeric_precision": null,
-        "numeric_scale": null,
-        "is_nullable": true,
-        "is_unique": false,
-        "is_indexed": false,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
-      }
-    },
-    {
-      "collection": "banner",
-      "field": "internal_name",
-      "type": "string",
-      "meta": {
-        "collection": "banner",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "internal_name",
-        "group": null,
-        "hidden": false,
-        "interface": "input",
-        "note": "Внутреннее название, не показывается покупателям.",
-        "options": null,
-        "readonly": false,
-        "required": true,
-        "searchable": true,
-        "sort": 3,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Служебное название"
-          }
-        ],
-        "validation": null,
-        "validation_message": null,
-        "width": "half"
-      },
-      "schema": {
-        "name": "internal_name",
-        "table": "banner",
-        "data_type": "character varying",
-        "default_value": null,
-        "max_length": 255,
-        "numeric_precision": null,
-        "numeric_scale": null,
-        "is_nullable": false,
-        "is_unique": false,
-        "is_indexed": false,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
-      }
-    },
-    {
-      "collection": "banner",
-      "field": "banner_type",
-      "type": "string",
-      "meta": {
-        "collection": "banner",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "banner_type",
-        "group": null,
-        "hidden": false,
-        "interface": "select-dropdown",
-        "note": "Утверждённый тип креатива.",
-        "options": {
-          "choices": [
-            {
-              "text": "Строка объявления",
-              "value": "announcement"
-            },
-            {
-              "text": "Главный баннер",
-              "value": "hero"
-            },
-            {
-              "text": "Промо-карточка",
-              "value": "promo_card"
-            },
-            {
-              "text": "Баннер внутри страницы",
-              "value": "inline"
-            }
-          ]
-        },
-        "readonly": false,
-        "required": false,
-        "searchable": true,
-        "sort": 4,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Тип баннера"
-          }
-        ],
-        "validation": null,
-        "validation_message": null,
-        "width": "half"
-      },
-      "schema": {
-        "name": "banner_type",
-        "table": "banner",
-        "data_type": "character varying",
-        "default_value": null,
-        "max_length": 64,
         "numeric_precision": null,
         "numeric_scale": null,
         "is_nullable": true,
@@ -1008,7 +940,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 5,
+        "sort": 4,
         "special": null,
         "translations": [
           {
@@ -1037,55 +969,6 @@
         "has_auto_increment": false,
         "foreign_key_table": "campaign",
         "foreign_key_column": "id"
-      }
-    },
-    {
-      "collection": "banner",
-      "field": "sort",
-      "type": "integer",
-      "meta": {
-        "collection": "banner",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "sort",
-        "group": null,
-        "hidden": false,
-        "interface": "input",
-        "note": null,
-        "options": null,
-        "readonly": false,
-        "required": false,
-        "searchable": true,
-        "sort": 5,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Порядок"
-          }
-        ],
-        "validation": null,
-        "validation_message": null,
-        "width": "half"
-      },
-      "schema": {
-        "name": "sort",
-        "table": "banner",
-        "data_type": "integer",
-        "default_value": null,
-        "max_length": null,
-        "numeric_precision": 32,
-        "numeric_scale": 0,
-        "is_nullable": true,
-        "is_unique": false,
-        "is_indexed": false,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
       }
     },
     {
@@ -1129,7 +1012,7 @@
         "readonly": false,
         "required": true,
         "searchable": true,
-        "sort": 6,
+        "sort": 5,
         "special": null,
         "translations": [
           {
@@ -1162,18 +1045,67 @@
     },
     {
       "collection": "banner",
-      "field": "priority",
-      "type": "integer",
+      "field": "active_from",
+      "type": "timestamp",
       "meta": {
         "collection": "banner",
         "conditions": null,
         "display": null,
         "display_options": null,
-        "field": "priority",
+        "field": "active_from",
         "group": null,
         "hidden": false,
-        "interface": "input",
-        "note": "Большее число показывается раньше.",
+        "interface": "datetime",
+        "note": "Необязательное уточнение периода кампании. Включительно.",
+        "options": null,
+        "readonly": false,
+        "required": false,
+        "searchable": true,
+        "sort": 6,
+        "special": null,
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Начало показа креатива (UTC)"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "half"
+      },
+      "schema": {
+        "name": "active_from",
+        "table": "banner",
+        "data_type": "timestamp with time zone",
+        "default_value": null,
+        "max_length": null,
+        "numeric_precision": null,
+        "numeric_scale": null,
+        "is_nullable": true,
+        "is_unique": false,
+        "is_indexed": false,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
+    },
+    {
+      "collection": "banner",
+      "field": "active_to",
+      "type": "timestamp",
+      "meta": {
+        "collection": "banner",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "active_to",
+        "group": null,
+        "hidden": false,
+        "interface": "datetime",
+        "note": "Необязательное уточнение периода кампании. Не включительно и должно быть позже начала.",
         "options": null,
         "readonly": false,
         "required": false,
@@ -1183,7 +1115,7 @@
         "translations": [
           {
             "language": "ru-RU",
-            "translation": "Приоритет"
+            "translation": "Окончание показа креатива (UTC)"
           }
         ],
         "validation": null,
@@ -1191,13 +1123,62 @@
         "width": "half"
       },
       "schema": {
-        "name": "priority",
+        "name": "active_to",
         "table": "banner",
-        "data_type": "integer",
-        "default_value": 0,
+        "data_type": "timestamp with time zone",
+        "default_value": null,
         "max_length": null,
-        "numeric_precision": 32,
-        "numeric_scale": 0,
+        "numeric_precision": null,
+        "numeric_scale": null,
+        "is_nullable": true,
+        "is_unique": false,
+        "is_indexed": false,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
+    },
+    {
+      "collection": "banner",
+      "field": "title",
+      "type": "string",
+      "meta": {
+        "collection": "banner",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "title",
+        "group": null,
+        "hidden": false,
+        "interface": "input",
+        "note": null,
+        "options": null,
+        "readonly": false,
+        "required": false,
+        "searchable": true,
+        "sort": 8,
+        "special": null,
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Заголовок"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "full"
+      },
+      "schema": {
+        "name": "title",
+        "table": "banner",
+        "data_type": "character varying",
+        "default_value": null,
+        "max_length": 240,
+        "numeric_precision": null,
+        "numeric_scale": null,
         "is_nullable": true,
         "is_unique": false,
         "is_indexed": false,
@@ -1237,7 +1218,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 8,
+        "sort": 9,
         "special": null,
         "translations": [
           {
@@ -1286,7 +1267,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 9,
+        "sort": 10,
         "special": null,
         "translations": [
           {
@@ -1304,55 +1285,6 @@
         "data_type": "character varying",
         "default_value": null,
         "max_length": 120,
-        "numeric_precision": null,
-        "numeric_scale": null,
-        "is_nullable": true,
-        "is_unique": false,
-        "is_indexed": false,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
-      }
-    },
-    {
-      "collection": "banner",
-      "field": "title",
-      "type": "string",
-      "meta": {
-        "collection": "banner",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "title",
-        "group": null,
-        "hidden": false,
-        "interface": "input",
-        "note": null,
-        "options": null,
-        "readonly": false,
-        "required": false,
-        "searchable": true,
-        "sort": 10,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Заголовок"
-          }
-        ],
-        "validation": null,
-        "validation_message": null,
-        "width": "full"
-      },
-      "schema": {
-        "name": "title",
-        "table": "banner",
-        "data_type": "character varying",
-        "default_value": null,
-        "max_length": 240,
         "numeric_precision": null,
         "numeric_scale": null,
         "is_nullable": true,
@@ -1453,7 +1385,9 @@
         "required": false,
         "searchable": true,
         "sort": 12,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -1479,8 +1413,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -1561,7 +1495,9 @@
         "required": false,
         "searchable": true,
         "sort": 14,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -1587,8 +1523,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -1726,7 +1662,12 @@
           }
         ],
         "validation": {
-          "_and": [
+          "_or": [
+            {
+              "primary_cta_url": {
+                "_null": true
+              }
+            },
             {
               "primary_cta_url": {
                 "_regex": "^(?:/(?!/)[^\\s]*|#[^\\s]+|https://[^\\s]+|mailto:[^\\s]+|tel:[+0-9()\\s-]+)$"
@@ -1832,7 +1773,12 @@
           }
         ],
         "validation": {
-          "_and": [
+          "_or": [
+            {
+              "secondary_cta_url": {
+                "_null": true
+              }
+            },
             {
               "secondary_cta_url": {
                 "_regex": "^(?:/(?!/)[^\\s]*|#[^\\s]+|https://[^\\s]+|mailto:[^\\s]+|tel:[+0-9()\\s-]+)$"
@@ -1851,6 +1797,172 @@
         "max_length": 500,
         "numeric_precision": null,
         "numeric_scale": null,
+        "is_nullable": true,
+        "is_unique": false,
+        "is_indexed": false,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
+    },
+    {
+      "collection": "banner",
+      "field": "banner_type",
+      "type": "string",
+      "meta": {
+        "collection": "banner",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "banner_type",
+        "group": null,
+        "hidden": false,
+        "interface": "select-dropdown",
+        "note": "Утверждённый тип креатива.",
+        "options": {
+          "choices": [
+            {
+              "text": "Строка объявления",
+              "value": "announcement"
+            },
+            {
+              "text": "Главный баннер",
+              "value": "hero"
+            },
+            {
+              "text": "Промо-карточка",
+              "value": "promo_card"
+            },
+            {
+              "text": "Баннер внутри страницы",
+              "value": "inline"
+            }
+          ]
+        },
+        "readonly": false,
+        "required": false,
+        "searchable": true,
+        "sort": 20,
+        "special": null,
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Тип баннера"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "half"
+      },
+      "schema": {
+        "name": "banner_type",
+        "table": "banner",
+        "data_type": "character varying",
+        "default_value": null,
+        "max_length": 64,
+        "numeric_precision": null,
+        "numeric_scale": null,
+        "is_nullable": true,
+        "is_unique": false,
+        "is_indexed": false,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
+    },
+    {
+      "collection": "banner",
+      "field": "priority",
+      "type": "integer",
+      "meta": {
+        "collection": "banner",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "priority",
+        "group": null,
+        "hidden": false,
+        "interface": "input",
+        "note": "Большее число показывается раньше.",
+        "options": null,
+        "readonly": false,
+        "required": false,
+        "searchable": true,
+        "sort": 21,
+        "special": null,
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Приоритет"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "half"
+      },
+      "schema": {
+        "name": "priority",
+        "table": "banner",
+        "data_type": "integer",
+        "default_value": 0,
+        "max_length": null,
+        "numeric_precision": 32,
+        "numeric_scale": 0,
+        "is_nullable": true,
+        "is_unique": false,
+        "is_indexed": false,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
+    },
+    {
+      "collection": "banner",
+      "field": "sort",
+      "type": "integer",
+      "meta": {
+        "collection": "banner",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "sort",
+        "group": null,
+        "hidden": false,
+        "interface": "input",
+        "note": null,
+        "options": null,
+        "readonly": false,
+        "required": false,
+        "searchable": true,
+        "sort": 22,
+        "special": null,
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Порядок"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "half"
+      },
+      "schema": {
+        "name": "sort",
+        "table": "banner",
+        "data_type": "integer",
+        "default_value": null,
+        "max_length": null,
+        "numeric_precision": 32,
+        "numeric_scale": 0,
         "is_nullable": true,
         "is_unique": false,
         "is_indexed": false,
@@ -1903,7 +2015,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 20,
+        "sort": 23,
         "special": null,
         "translations": [
           {
@@ -1975,7 +2087,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 21,
+        "sort": 24,
         "special": null,
         "translations": [
           {
@@ -1993,104 +2105,6 @@
         "data_type": "character varying",
         "default_value": "contained",
         "max_length": 24,
-        "numeric_precision": null,
-        "numeric_scale": null,
-        "is_nullable": true,
-        "is_unique": false,
-        "is_indexed": false,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
-      }
-    },
-    {
-      "collection": "banner",
-      "field": "active_from",
-      "type": "timestamp",
-      "meta": {
-        "collection": "banner",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "active_from",
-        "group": null,
-        "hidden": false,
-        "interface": "datetime",
-        "note": "Необязательное уточнение периода кампании. Включительно.",
-        "options": null,
-        "readonly": false,
-        "required": false,
-        "searchable": true,
-        "sort": 22,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Начало показа креатива (UTC)"
-          }
-        ],
-        "validation": null,
-        "validation_message": null,
-        "width": "half"
-      },
-      "schema": {
-        "name": "active_from",
-        "table": "banner",
-        "data_type": "timestamp with time zone",
-        "default_value": null,
-        "max_length": null,
-        "numeric_precision": null,
-        "numeric_scale": null,
-        "is_nullable": true,
-        "is_unique": false,
-        "is_indexed": false,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
-      }
-    },
-    {
-      "collection": "banner",
-      "field": "active_to",
-      "type": "timestamp",
-      "meta": {
-        "collection": "banner",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "active_to",
-        "group": null,
-        "hidden": false,
-        "interface": "datetime",
-        "note": "Необязательное уточнение периода кампании. Не включительно и должно быть позже начала.",
-        "options": null,
-        "readonly": false,
-        "required": false,
-        "searchable": true,
-        "sort": 23,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Окончание показа креатива (UTC)"
-          }
-        ],
-        "validation": null,
-        "validation_message": null,
-        "width": "half"
-      },
-      "schema": {
-        "name": "active_to",
-        "table": "banner",
-        "data_type": "timestamp with time zone",
-        "default_value": null,
-        "max_length": null,
         "numeric_precision": null,
         "numeric_scale": null,
         "is_nullable": true,
@@ -2149,6 +2163,55 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": true,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
+    },
+    {
+      "collection": "campaign",
+      "field": "internal_name",
+      "type": "string",
+      "meta": {
+        "collection": "campaign",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "internal_name",
+        "group": null,
+        "hidden": false,
+        "interface": "input",
+        "note": "Не показывается покупателям.",
+        "options": null,
+        "readonly": false,
+        "required": true,
+        "searchable": true,
+        "sort": 1,
+        "special": null,
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Внутреннее название"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "full"
+      },
+      "schema": {
+        "name": "internal_name",
+        "table": "campaign",
+        "data_type": "character varying",
+        "default_value": null,
+        "max_length": 255,
+        "numeric_precision": null,
+        "numeric_scale": null,
+        "is_nullable": false,
+        "is_unique": false,
+        "is_indexed": false,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
         "foreign_key_table": null,
         "foreign_key_column": null
       }
@@ -2272,210 +2335,6 @@
     },
     {
       "collection": "campaign",
-      "field": "internal_name",
-      "type": "string",
-      "meta": {
-        "collection": "campaign",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "internal_name",
-        "group": null,
-        "hidden": false,
-        "interface": "input",
-        "note": "Не показывается покупателям.",
-        "options": null,
-        "readonly": false,
-        "required": true,
-        "searchable": true,
-        "sort": 4,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Внутреннее название"
-          }
-        ],
-        "validation": null,
-        "validation_message": null,
-        "width": "full"
-      },
-      "schema": {
-        "name": "internal_name",
-        "table": "campaign",
-        "data_type": "character varying",
-        "default_value": null,
-        "max_length": 255,
-        "numeric_precision": null,
-        "numeric_scale": null,
-        "is_nullable": false,
-        "is_unique": false,
-        "is_indexed": false,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
-      }
-    },
-    {
-      "collection": "campaign",
-      "field": "slug",
-      "type": "string",
-      "meta": {
-        "collection": "campaign",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "slug",
-        "group": null,
-        "hidden": false,
-        "interface": "input",
-        "note": "Латиница, цифры и дефисы. Маршрут: /promo/slug.",
-        "options": null,
-        "readonly": false,
-        "required": true,
-        "searchable": true,
-        "sort": 5,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Slug промо-страницы"
-          }
-        ],
-        "validation": {
-          "_and": [
-            {
-              "slug": {
-                "_regex": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-              }
-            }
-          ]
-        },
-        "validation_message": "Используйте латинские строчные буквы, цифры и дефисы.",
-        "width": "full"
-      },
-      "schema": {
-        "name": "slug",
-        "table": "campaign",
-        "data_type": "character varying",
-        "default_value": null,
-        "max_length": 160,
-        "numeric_precision": null,
-        "numeric_scale": null,
-        "is_nullable": false,
-        "is_unique": true,
-        "is_indexed": true,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
-      }
-    },
-    {
-      "collection": "campaign",
-      "field": "priority",
-      "type": "integer",
-      "meta": {
-        "collection": "campaign",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "priority",
-        "group": null,
-        "hidden": false,
-        "interface": "input",
-        "note": "Большее число показывается раньше.",
-        "options": null,
-        "readonly": false,
-        "required": false,
-        "searchable": true,
-        "sort": 6,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Приоритет"
-          }
-        ],
-        "validation": null,
-        "validation_message": null,
-        "width": "half"
-      },
-      "schema": {
-        "name": "priority",
-        "table": "campaign",
-        "data_type": "integer",
-        "default_value": 0,
-        "max_length": null,
-        "numeric_precision": 32,
-        "numeric_scale": 0,
-        "is_nullable": true,
-        "is_unique": false,
-        "is_indexed": false,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
-      }
-    },
-    {
-      "collection": "campaign",
-      "field": "sort",
-      "type": "integer",
-      "meta": {
-        "collection": "campaign",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "sort",
-        "group": null,
-        "hidden": false,
-        "interface": "input",
-        "note": null,
-        "options": null,
-        "readonly": false,
-        "required": false,
-        "searchable": true,
-        "sort": 7,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Порядок при равном приоритете"
-          }
-        ],
-        "validation": null,
-        "validation_message": null,
-        "width": "half"
-      },
-      "schema": {
-        "name": "sort",
-        "table": "campaign",
-        "data_type": "integer",
-        "default_value": 0,
-        "max_length": null,
-        "numeric_precision": 32,
-        "numeric_scale": 0,
-        "is_nullable": true,
-        "is_unique": false,
-        "is_indexed": false,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
-      }
-    },
-    {
-      "collection": "campaign",
       "field": "active_from",
       "type": "timestamp",
       "meta": {
@@ -2492,7 +2351,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 8,
+        "sort": 4,
         "special": null,
         "translations": [
           {
@@ -2541,7 +2400,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 9,
+        "sort": 5,
         "special": null,
         "translations": [
           {
@@ -2605,7 +2464,7 @@
         "readonly": false,
         "required": true,
         "searchable": true,
-        "sort": 10,
+        "sort": 6,
         "special": null,
         "translations": [
           {
@@ -2670,7 +2529,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 11,
+        "sort": 7,
         "special": null,
         "translations": [
           {
@@ -2735,7 +2594,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 12,
+        "sort": 8,
         "special": null,
         "translations": [
           {
@@ -2768,6 +2627,44 @@
     },
     {
       "collection": "campaign",
+      "field": "banners",
+      "type": "alias",
+      "meta": {
+        "collection": "campaign",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "banners",
+        "group": null,
+        "hidden": false,
+        "interface": "list-o2m",
+        "note": "Добавьте отдельный креатив для каждого нужного размещения.",
+        "options": {
+          "enableCreate": true,
+          "enableSelect": true,
+          "template": "{{internal_name}} · {{placement}}"
+        },
+        "readonly": false,
+        "required": false,
+        "searchable": false,
+        "sort": 9,
+        "special": [
+          "o2m"
+        ],
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Креативы кампании"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "full"
+      },
+      "schema": null
+    },
+    {
+      "collection": "campaign",
       "field": "landing_page",
       "type": "integer",
       "meta": {
@@ -2786,7 +2683,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 13,
+        "sort": 10,
         "special": null,
         "translations": [
           {
@@ -2837,7 +2734,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 14,
+        "sort": 11,
         "special": null,
         "translations": [
           {
@@ -2870,41 +2767,158 @@
     },
     {
       "collection": "campaign",
-      "field": "banners",
-      "type": "alias",
+      "field": "slug",
+      "type": "string",
       "meta": {
         "collection": "campaign",
         "conditions": null,
         "display": null,
         "display_options": null,
-        "field": "banners",
+        "field": "slug",
         "group": null,
         "hidden": false,
-        "interface": "list-o2m",
-        "note": "Добавьте отдельный креатив для каждого нужного размещения.",
-        "options": {
-          "enableCreate": true,
-          "enableSelect": true,
-          "template": "{{internal_name}} · {{placement}}"
-        },
+        "interface": "input",
+        "note": "Латиница, цифры и дефисы. Маршрут: /promo/slug.",
+        "options": null,
         "readonly": false,
-        "required": false,
-        "searchable": false,
-        "sort": 30,
-        "special": [
-          "o2m"
-        ],
+        "required": true,
+        "searchable": true,
+        "sort": 12,
+        "special": null,
         "translations": [
           {
             "language": "ru-RU",
-            "translation": "Креативы кампании"
+            "translation": "Slug промо-страницы"
+          }
+        ],
+        "validation": {
+          "_and": [
+            {
+              "slug": {
+                "_regex": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+              }
+            }
+          ]
+        },
+        "validation_message": "Используйте латинские строчные буквы, цифры и дефисы.",
+        "width": "full"
+      },
+      "schema": {
+        "name": "slug",
+        "table": "campaign",
+        "data_type": "character varying",
+        "default_value": null,
+        "max_length": 160,
+        "numeric_precision": null,
+        "numeric_scale": null,
+        "is_nullable": false,
+        "is_unique": true,
+        "is_indexed": true,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
+    },
+    {
+      "collection": "campaign",
+      "field": "priority",
+      "type": "integer",
+      "meta": {
+        "collection": "campaign",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "priority",
+        "group": null,
+        "hidden": false,
+        "interface": "input",
+        "note": "Большее число показывается раньше.",
+        "options": null,
+        "readonly": false,
+        "required": false,
+        "searchable": true,
+        "sort": 13,
+        "special": null,
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Приоритет"
           }
         ],
         "validation": null,
         "validation_message": null,
-        "width": "full"
+        "width": "half"
       },
-      "schema": null
+      "schema": {
+        "name": "priority",
+        "table": "campaign",
+        "data_type": "integer",
+        "default_value": 0,
+        "max_length": null,
+        "numeric_precision": 32,
+        "numeric_scale": 0,
+        "is_nullable": true,
+        "is_unique": false,
+        "is_indexed": false,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
+    },
+    {
+      "collection": "campaign",
+      "field": "sort",
+      "type": "integer",
+      "meta": {
+        "collection": "campaign",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "sort",
+        "group": null,
+        "hidden": false,
+        "interface": "input",
+        "note": null,
+        "options": null,
+        "readonly": false,
+        "required": false,
+        "searchable": true,
+        "sort": 14,
+        "special": null,
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Порядок при равном приоритете"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "half"
+      },
+      "schema": {
+        "name": "sort",
+        "table": "campaign",
+        "data_type": "integer",
+        "default_value": 0,
+        "max_length": null,
+        "numeric_precision": 32,
+        "numeric_scale": 0,
+        "is_nullable": true,
+        "is_unique": false,
+        "is_indexed": false,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
     },
     {
       "collection": "catalogue_overlay_block",
@@ -3623,7 +3637,9 @@
         "required": false,
         "searchable": true,
         "sort": 13,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -3649,8 +3665,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -3721,7 +3737,9 @@
         "required": false,
         "searchable": true,
         "sort": 15,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -3747,8 +3765,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -4680,7 +4698,9 @@
         "required": false,
         "searchable": true,
         "sort": 8,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -4706,8 +4726,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -5615,7 +5635,9 @@
         "required": false,
         "searchable": true,
         "sort": 11,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -5641,8 +5663,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -5860,7 +5882,9 @@
         "required": false,
         "searchable": true,
         "sort": 16,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -5886,8 +5910,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -5958,7 +5982,9 @@
         "required": false,
         "searchable": true,
         "sort": 18,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -5984,8 +6010,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -8408,7 +8434,12 @@
           }
         ],
         "validation": {
-          "_and": [
+          "_or": [
+            {
+              "url": {
+                "_null": true
+              }
+            },
             {
               "url": {
                 "_regex": "^(?:/(?!/)[^\\s]*|#[^\\s]+|https://[^\\s]+|mailto:[^\\s]+|tel:[+0-9()\\s-]+)$"
@@ -8829,6 +8860,55 @@
     },
     {
       "collection": "page",
+      "field": "title",
+      "type": "string",
+      "meta": {
+        "collection": "page",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "title",
+        "group": null,
+        "hidden": false,
+        "interface": "input",
+        "note": null,
+        "options": null,
+        "readonly": false,
+        "required": false,
+        "searchable": true,
+        "sort": 1,
+        "special": null,
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Заголовок"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "full"
+      },
+      "schema": {
+        "name": "title",
+        "table": "page",
+        "data_type": "character varying",
+        "default_value": null,
+        "max_length": 255,
+        "numeric_precision": null,
+        "numeric_scale": null,
+        "is_nullable": true,
+        "is_unique": false,
+        "is_indexed": false,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
+    },
+    {
+      "collection": "page",
       "field": "status",
       "type": "string",
       "meta": {
@@ -8864,7 +8944,7 @@
         "readonly": false,
         "required": true,
         "searchable": true,
-        "sort": 1,
+        "sort": 2,
         "special": null,
         "translations": [
           {
@@ -8913,7 +8993,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 2,
+        "sort": 3,
         "special": null,
         "translations": [
           {
@@ -8946,14 +9026,101 @@
     },
     {
       "collection": "page",
-      "field": "title",
+      "field": "sections",
+      "type": "alias",
+      "meta": {
+        "collection": "page",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "sections",
+        "group": null,
+        "hidden": false,
+        "interface": "list-o2m",
+        "note": "Добавляйте и перетаскивайте блоки в порядке их отображения.",
+        "options": {
+          "enableCreate": true,
+          "enableSelect": false,
+          "template": "{{internal_name}} · {{section_type}}"
+        },
+        "readonly": false,
+        "required": false,
+        "searchable": false,
+        "sort": 4,
+        "special": [
+          "o2m"
+        ],
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Блоки страницы"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "full"
+      },
+      "schema": null
+    },
+    {
+      "collection": "page",
+      "field": "summary",
+      "type": "text",
+      "meta": {
+        "collection": "page",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "summary",
+        "group": null,
+        "hidden": false,
+        "interface": "input-multiline",
+        "note": null,
+        "options": null,
+        "readonly": false,
+        "required": false,
+        "searchable": true,
+        "sort": 5,
+        "special": null,
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Краткое описание"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "full"
+      },
+      "schema": {
+        "name": "summary",
+        "table": "page",
+        "data_type": "text",
+        "default_value": null,
+        "max_length": null,
+        "numeric_precision": null,
+        "numeric_scale": null,
+        "is_nullable": true,
+        "is_unique": false,
+        "is_indexed": false,
+        "is_primary_key": false,
+        "is_generated": false,
+        "generation_expression": null,
+        "has_auto_increment": false,
+        "foreign_key_table": null,
+        "foreign_key_column": null
+      }
+    },
+    {
+      "collection": "page",
+      "field": "path",
       "type": "string",
       "meta": {
         "collection": "page",
         "conditions": null,
         "display": null,
         "display_options": null,
-        "field": "title",
+        "field": "path",
         "group": null,
         "hidden": false,
         "interface": "input",
@@ -8962,20 +9129,28 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 3,
+        "sort": 6,
         "special": null,
         "translations": [
           {
             "language": "ru-RU",
-            "translation": "Заголовок"
+            "translation": "URL-путь"
           }
         ],
-        "validation": null,
-        "validation_message": null,
-        "width": "full"
+        "validation": {
+          "_and": [
+            {
+              "path": {
+                "_regex": "^/(?!/)[^\\s]*$"
+              }
+            }
+          ]
+        },
+        "validation_message": "Путь должен начинаться с одного символа / и не содержать пробелы.",
+        "width": "half"
       },
       "schema": {
-        "name": "title",
+        "name": "path",
         "table": "page",
         "data_type": "character varying",
         "default_value": null,
@@ -9011,7 +9186,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 4,
+        "sort": 7,
         "special": null,
         "translations": [
           {
@@ -9025,63 +9200,6 @@
       },
       "schema": {
         "name": "slug",
-        "table": "page",
-        "data_type": "character varying",
-        "default_value": null,
-        "max_length": 255,
-        "numeric_precision": null,
-        "numeric_scale": null,
-        "is_nullable": true,
-        "is_unique": false,
-        "is_indexed": false,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
-      }
-    },
-    {
-      "collection": "page",
-      "field": "path",
-      "type": "string",
-      "meta": {
-        "collection": "page",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "path",
-        "group": null,
-        "hidden": false,
-        "interface": "input",
-        "note": null,
-        "options": null,
-        "readonly": false,
-        "required": false,
-        "searchable": true,
-        "sort": 5,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "URL-путь"
-          }
-        ],
-        "validation": {
-          "_and": [
-            {
-              "path": {
-                "_regex": "^/(?!/)[^\\s]*$"
-              }
-            }
-          ]
-        },
-        "validation_message": "Путь должен начинаться с одного символа / и не содержать пробелы.",
-        "width": "half"
-      },
-      "schema": {
-        "name": "path",
         "table": "page",
         "data_type": "character varying",
         "default_value": null,
@@ -9140,7 +9258,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 6,
+        "sort": 8,
         "special": null,
         "translations": [
           {
@@ -9189,7 +9307,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 7,
+        "sort": 9,
         "special": null,
         "translations": [
           {
@@ -9222,55 +9340,6 @@
     },
     {
       "collection": "page",
-      "field": "summary",
-      "type": "text",
-      "meta": {
-        "collection": "page",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "summary",
-        "group": null,
-        "hidden": false,
-        "interface": "input-multiline",
-        "note": null,
-        "options": null,
-        "readonly": false,
-        "required": false,
-        "searchable": true,
-        "sort": 8,
-        "special": null,
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Краткое описание"
-          }
-        ],
-        "validation": null,
-        "validation_message": null,
-        "width": "full"
-      },
-      "schema": {
-        "name": "summary",
-        "table": "page",
-        "data_type": "text",
-        "default_value": null,
-        "max_length": null,
-        "numeric_precision": null,
-        "numeric_scale": null,
-        "is_nullable": true,
-        "is_unique": false,
-        "is_indexed": false,
-        "is_primary_key": false,
-        "is_generated": false,
-        "generation_expression": null,
-        "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
-      }
-    },
-    {
-      "collection": "page",
       "field": "seo_title",
       "type": "string",
       "meta": {
@@ -9287,7 +9356,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 9,
+        "sort": 10,
         "special": null,
         "translations": [
           {
@@ -9336,7 +9405,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 10,
+        "sort": 11,
         "special": null,
         "translations": [
           {
@@ -9385,8 +9454,10 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 11,
-        "special": null,
+        "sort": 12,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -9412,8 +9483,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -9449,7 +9520,7 @@
         "readonly": false,
         "required": false,
         "searchable": true,
-        "sort": 16,
+        "sort": 13,
         "special": null,
         "translations": [
           {
@@ -9479,44 +9550,6 @@
         "foreign_key_table": null,
         "foreign_key_column": null
       }
-    },
-    {
-      "collection": "page",
-      "field": "sections",
-      "type": "alias",
-      "meta": {
-        "collection": "page",
-        "conditions": null,
-        "display": null,
-        "display_options": null,
-        "field": "sections",
-        "group": null,
-        "hidden": false,
-        "interface": "list-o2m",
-        "note": "Добавляйте и перетаскивайте блоки в порядке их отображения.",
-        "options": {
-          "enableCreate": true,
-          "enableSelect": false,
-          "template": "{{internal_name}} · {{section_type}}"
-        },
-        "readonly": false,
-        "required": false,
-        "searchable": false,
-        "sort": 20,
-        "special": [
-          "o2m"
-        ],
-        "translations": [
-          {
-            "language": "ru-RU",
-            "translation": "Блоки страницы"
-          }
-        ],
-        "validation": null,
-        "validation_message": null,
-        "width": "full"
-      },
-      "schema": null
     },
     {
       "collection": "page_section_banners",
@@ -10533,7 +10566,12 @@
           }
         ],
         "validation": {
-          "_and": [
+          "_or": [
+            {
+              "url": {
+                "_null": true
+              }
+            },
             {
               "url": {
                 "_regex": "^(?:/(?!/)[^\\s]*|#[^\\s]+|https://[^\\s]+|mailto:[^\\s]+|tel:[+0-9()\\s-]+)$"
@@ -10752,7 +10790,9 @@
         "required": false,
         "searchable": true,
         "sort": 8,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -10778,8 +10818,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -12448,7 +12488,9 @@
         "required": false,
         "searchable": true,
         "sort": 20,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -12474,8 +12516,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -12646,7 +12688,9 @@
         "required": false,
         "searchable": true,
         "sort": 22,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -12672,8 +12716,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -12924,7 +12968,12 @@
           }
         ],
         "validation": {
-          "_and": [
+          "_or": [
+            {
+              "primary_cta_url": {
+                "_null": true
+              }
+            },
             {
               "primary_cta_url": {
                 "_regex": "^(?:/(?!/)[^\\s]*|#[^\\s]+|https://[^\\s]+|mailto:[^\\s]+|tel:[+0-9()\\s-]+)$"
@@ -13072,7 +13121,12 @@
           }
         ],
         "validation": {
-          "_and": [
+          "_or": [
+            {
+              "secondary_cta_url": {
+                "_null": true
+              }
+            },
             {
               "secondary_cta_url": {
                 "_regex": "^(?:/(?!/)[^\\s]*|#[^\\s]+|https://[^\\s]+|mailto:[^\\s]+|tel:[+0-9()\\s-]+)$"
@@ -14485,7 +14539,9 @@
         "required": false,
         "searchable": true,
         "sort": 11,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -14511,8 +14567,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -14730,7 +14786,9 @@
         "required": false,
         "searchable": true,
         "sort": 16,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -14756,8 +14814,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -14828,7 +14886,9 @@
         "required": false,
         "searchable": true,
         "sort": 18,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -14854,8 +14914,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -16130,7 +16190,9 @@
         "required": false,
         "searchable": true,
         "sort": 15,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -16156,8 +16218,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -16809,6 +16871,44 @@
     },
     {
       "collection": "storefront_collection",
+      "field": "items",
+      "type": "alias",
+      "meta": {
+        "collection": "storefront_collection",
+        "conditions": null,
+        "display": null,
+        "display_options": null,
+        "field": "items",
+        "group": null,
+        "hidden": false,
+        "interface": "list-o2m",
+        "note": "Добавляйте товары и категории, которые нужно закрепить или исключить.",
+        "options": {
+          "enableCreate": true,
+          "enableSelect": false,
+          "template": "{{entity_kind}} · {{product_key}}{{category_key}} · {{behavior}}"
+        },
+        "readonly": false,
+        "required": false,
+        "searchable": false,
+        "sort": 11,
+        "special": [
+          "o2m"
+        ],
+        "translations": [
+          {
+            "language": "ru-RU",
+            "translation": "Закрепления и исключения"
+          }
+        ],
+        "validation": null,
+        "validation_message": null,
+        "width": "full"
+      },
+      "schema": null
+    },
+    {
+      "collection": "storefront_collection",
       "field": "sort_mode",
       "type": "string",
       "meta": {
@@ -17000,7 +17100,9 @@
         "required": false,
         "searchable": true,
         "sort": 14,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -17026,8 +17128,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -17245,7 +17347,9 @@
         "required": false,
         "searchable": true,
         "sort": 19,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -17271,8 +17375,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -17343,7 +17447,9 @@
         "required": false,
         "searchable": true,
         "sort": 21,
-        "special": null,
+        "special": [
+          "file"
+        ],
         "translations": [
           {
             "language": "ru-RU",
@@ -17369,8 +17475,8 @@
         "is_generated": false,
         "generation_expression": null,
         "has_auto_increment": false,
-        "foreign_key_table": null,
-        "foreign_key_column": null
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id"
       }
     },
     {
@@ -17498,7 +17604,12 @@
           }
         ],
         "validation": {
-          "_and": [
+          "_or": [
+            {
+              "hero_primary_cta_url": {
+                "_null": true
+              }
+            },
             {
               "hero_primary_cta_url": {
                 "_regex": "^(?:/(?!/)[^\\s]*|#[^\\s]+|https://[^\\s]+|mailto:[^\\s]+|tel:[+0-9()\\s-]+)$"
@@ -17604,7 +17715,12 @@
           }
         ],
         "validation": {
-          "_and": [
+          "_or": [
+            {
+              "hero_secondary_cta_url": {
+                "_null": true
+              }
+            },
             {
               "hero_secondary_cta_url": {
                 "_regex": "^(?:/(?!/)[^\\s]*|#[^\\s]+|https://[^\\s]+|mailto:[^\\s]+|tel:[+0-9()\\s-]+)$"
@@ -17866,7 +17982,12 @@
           }
         ],
         "validation": {
-          "_and": [
+          "_or": [
+            {
+              "primary_cta_url": {
+                "_null": true
+              }
+            },
             {
               "primary_cta_url": {
                 "_regex": "^(?:/(?!/)[^\\s]*|#[^\\s]+|https://[^\\s]+|mailto:[^\\s]+|tel:[+0-9()\\s-]+)$"
@@ -18233,10 +18354,10 @@
         "group": null,
         "hidden": true,
         "interface": "input",
-        "note": "Совместимость с предыдущей версией. Заполняется миграцией.",
+        "note": "Совместимость с записями, созданными до появления полей выбора товара и категории.",
         "options": null,
         "readonly": false,
-        "required": true,
+        "required": false,
         "searchable": true,
         "sort": 5,
         "special": null,
@@ -18258,7 +18379,7 @@
         "max_length": 255,
         "numeric_precision": null,
         "numeric_scale": null,
-        "is_nullable": false,
+        "is_nullable": true,
         "is_unique": false,
         "is_indexed": true,
         "is_primary_key": false,
@@ -18608,6 +18729,56 @@
       }
     },
     {
+      "collection": "banner",
+      "field": "image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "banner",
+        "many_field": "image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "banner",
+        "column": "image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "banner_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "banner",
+      "field": "mobile_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "banner",
+        "many_field": "mobile_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "banner",
+        "column": "mobile_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "banner_mobile_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
       "collection": "campaign",
       "field": "landing_page",
       "related_collection": "page",
@@ -18658,6 +18829,81 @@
       }
     },
     {
+      "collection": "catalogue_overlay_block",
+      "field": "image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "catalogue_overlay_block",
+        "many_field": "image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "catalogue_overlay_block",
+        "column": "image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "catalogue_overlay_block_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "catalogue_overlay_block",
+      "field": "mobile_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "catalogue_overlay_block",
+        "many_field": "mobile_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "catalogue_overlay_block",
+        "column": "mobile_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "catalogue_overlay_block_mobile_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "catalogue_overlay_block_item",
+      "field": "image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "catalogue_overlay_block_item",
+        "many_field": "image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "catalogue_overlay_block_item",
+        "column": "image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "catalogue_overlay_block_item_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
       "collection": "catalogue_overlay_block_item",
       "field": "overlay_block",
       "related_collection": "catalogue_overlay_block",
@@ -18680,6 +18926,81 @@
         "constraint_name": "catalogue_overlay_block_item_overlay_block_foreign",
         "on_update": "NO ACTION",
         "on_delete": "NO ACTION"
+      }
+    },
+    {
+      "collection": "category_overlay",
+      "field": "hero_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "category_overlay",
+        "many_field": "hero_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "category_overlay",
+        "column": "hero_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "category_overlay_hero_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "category_overlay",
+      "field": "hero_mobile_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "category_overlay",
+        "many_field": "hero_mobile_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "category_overlay",
+        "column": "hero_mobile_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "category_overlay_hero_mobile_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "category_overlay",
+      "field": "seo_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "category_overlay",
+        "many_field": "seo_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "category_overlay",
+        "column": "seo_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "category_overlay_seo_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
       }
     },
     {
@@ -18733,11 +19054,36 @@
       }
     },
     {
+      "collection": "page",
+      "field": "seo_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "page",
+        "many_field": "seo_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "page",
+        "column": "seo_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "page_seo_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
       "collection": "page_section_banners",
       "field": "banner",
       "related_collection": "banner",
       "meta": {
-        "junction_field": null,
+        "junction_field": "page_section",
         "many_collection": "page_section_banners",
         "many_field": "banner",
         "one_allowed_collections": null,
@@ -18762,13 +19108,13 @@
       "field": "page_section",
       "related_collection": "page_sections",
       "meta": {
-        "junction_field": null,
+        "junction_field": "banner",
         "many_collection": "page_section_banners",
         "many_field": "page_section",
         "one_allowed_collections": null,
         "one_collection": "page_sections",
         "one_collection_field": null,
-        "one_deselect_action": "nullify",
+        "one_deselect_action": "delete",
         "one_field": "banners",
         "sort_field": "sort"
       },
@@ -18787,7 +19133,7 @@
       "field": "faq",
       "related_collection": "faq",
       "meta": {
-        "junction_field": null,
+        "junction_field": "page_section",
         "many_collection": "page_section_faqs",
         "many_field": "faq",
         "one_allowed_collections": null,
@@ -18812,13 +19158,13 @@
       "field": "page_section",
       "related_collection": "page_sections",
       "meta": {
-        "junction_field": null,
+        "junction_field": "faq",
         "many_collection": "page_section_faqs",
         "many_field": "page_section",
         "one_allowed_collections": null,
         "one_collection": "page_sections",
         "one_collection_field": null,
-        "one_deselect_action": "nullify",
+        "one_deselect_action": "delete",
         "one_field": "faqs",
         "sort_field": "sort"
       },
@@ -18830,6 +19176,31 @@
         "constraint_name": "page_section_faqs_page_section_foreign",
         "on_update": "NO ACTION",
         "on_delete": "CASCADE"
+      }
+    },
+    {
+      "collection": "page_section_items",
+      "field": "image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "page_section_items",
+        "many_field": "image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "page_section_items",
+        "column": "image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "page_section_items_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
       }
     },
     {
@@ -18887,7 +19258,7 @@
       "field": "legal_document",
       "related_collection": "legal_documents",
       "meta": {
-        "junction_field": null,
+        "junction_field": "page_section",
         "many_collection": "page_section_legal_documents",
         "many_field": "legal_document",
         "one_allowed_collections": null,
@@ -18912,13 +19283,13 @@
       "field": "page_section",
       "related_collection": "page_sections",
       "meta": {
-        "junction_field": null,
+        "junction_field": "legal_document",
         "many_collection": "page_section_legal_documents",
         "many_field": "page_section",
         "one_allowed_collections": null,
         "one_collection": "page_sections",
         "one_collection_field": null,
-        "one_deselect_action": "nullify",
+        "one_deselect_action": "delete",
         "one_field": "legal_documents",
         "sort_field": "sort"
       },
@@ -18930,6 +19301,56 @@
         "constraint_name": "page_section_legal_documents_page_section_foreign",
         "on_update": "NO ACTION",
         "on_delete": "CASCADE"
+      }
+    },
+    {
+      "collection": "page_sections",
+      "field": "image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "page_sections",
+        "many_field": "image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "page_sections",
+        "column": "image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "page_sections_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "page_sections",
+      "field": "mobile_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "page_sections",
+        "many_field": "mobile_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "page_sections",
+        "column": "mobile_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "page_sections_mobile_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
       }
     },
     {
@@ -18983,6 +19404,81 @@
       }
     },
     {
+      "collection": "product_overlay",
+      "field": "hero_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "product_overlay",
+        "many_field": "hero_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "product_overlay",
+        "column": "hero_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "product_overlay_hero_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "product_overlay",
+      "field": "hero_mobile_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "product_overlay",
+        "many_field": "hero_mobile_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "product_overlay",
+        "column": "hero_mobile_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "product_overlay_hero_mobile_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "product_overlay",
+      "field": "seo_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "product_overlay",
+        "many_field": "seo_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "product_overlay",
+        "column": "seo_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "product_overlay_seo_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
       "collection": "site_settings",
       "field": "announcement_banner",
       "related_collection": "banner",
@@ -19003,6 +19499,106 @@
         "foreign_key_table": "banner",
         "foreign_key_column": "id",
         "constraint_name": "site_settings_announcement_banner_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "site_settings",
+      "field": "default_og_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "site_settings",
+        "many_field": "default_og_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "site_settings",
+        "column": "default_og_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "site_settings_default_og_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "storefront_collection",
+      "field": "hero_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "storefront_collection",
+        "many_field": "hero_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "storefront_collection",
+        "column": "hero_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "storefront_collection_hero_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "storefront_collection",
+      "field": "hero_mobile_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "storefront_collection",
+        "many_field": "hero_mobile_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "storefront_collection",
+        "column": "hero_mobile_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "storefront_collection_hero_mobile_image_foreign",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL"
+      }
+    },
+    {
+      "collection": "storefront_collection",
+      "field": "seo_image",
+      "related_collection": "directus_files",
+      "meta": {
+        "junction_field": null,
+        "many_collection": "storefront_collection",
+        "many_field": "seo_image",
+        "one_allowed_collections": null,
+        "one_collection": "directus_files",
+        "one_collection_field": null,
+        "one_deselect_action": "nullify",
+        "one_field": null,
+        "sort_field": null
+      },
+      "schema": {
+        "table": "storefront_collection",
+        "column": "seo_image",
+        "foreign_key_table": "directus_files",
+        "foreign_key_column": "id",
+        "constraint_name": "storefront_collection_seo_image_foreign",
         "on_update": "NO ACTION",
         "on_delete": "SET NULL"
       }

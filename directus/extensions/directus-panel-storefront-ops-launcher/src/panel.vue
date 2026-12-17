@@ -30,49 +30,21 @@
 <script setup>
 import { computed, onMounted, reactive } from 'vue';
 import { useApi } from '@directus/extensions-sdk';
-import {
-  canAccessStorefrontOpsTab,
-  resolveStorefrontOpsRoleKind,
-} from '../../storefront-ops-access-policy.js';
+import { getVisibleTabs, normalizeAccessProfile } from './launcher-access.js';
 
 const api = useApi();
 
-const tabs = [
-  { id: 'products', label: 'Товары', description: 'Карточки товаров, варианты, медиа, оверлеи' },
-  { id: 'categories', label: 'Категории', description: 'Дерево категорий, изображение и оверлей' },
-  { id: 'brands', label: 'Бренды', description: 'Справочник брендов и связанный ассортимент' },
-  { id: 'inventory', label: 'Остатки', description: 'SKU, корректировки остатков и идемпотентность' },
-  { id: 'orders', label: 'Заказы', description: 'Фильтры, статус, история и очередь оплаты' },
-  { id: 'imports', label: 'Импорт', description: 'Dry-run, проверка строк и история загрузок' },
-  { id: 'promotions', label: 'Акции', description: 'Скидки, sale price и промокоды' },
-  { id: 'tax', label: 'Налоги', description: 'СНО, НДС и активный налоговый режим' },
-  { id: 'analytics', label: 'Аналитика', description: 'Менеджеры, ссылки оплаты и комиссия' },
-  { id: 'alerts', label: 'Алерты', description: 'Низкие остатки и глобальный порог' },
-];
-
 const accessState = reactive({
   loaded: false,
-  roleId: '',
-  roleName: '',
-  roleAdminAccess: false,
-  previewBaseUrl: '',
+  ...normalizeAccessProfile(null),
 });
 
-const roleKind = computed(() => resolveRoleKind(accessState));
-const visibleTabs = computed(() => (
-  accessState.loaded
-    ? tabs.filter((tab) => canAccessStorefrontOpsTab(tab.id, roleKind.value, tabs))
-    : []
-));
+const visibleTabs = computed(() => getVisibleTabs(accessState));
 const defaultTab = computed(() => visibleTabs.value[0]?.id || 'products');
 const paymentLinkBuilderUrl = computed(() => {
   const baseUrl = accessState.previewBaseUrl || resolveDefaultStorefrontBaseUrl();
   return baseUrl ? `${baseUrl.replace(/\/+$/, '')}/manager/payment-link` : '';
 });
-
-function resolveRoleKind(state) {
-  return resolveStorefrontOpsRoleKind(state);
-}
 
 async function loadAccessProfile() {
   try {
@@ -106,12 +78,7 @@ function requestAccessProfile(fields) {
 }
 
 function applyAccessProfile(user) {
-  const role = user?.role || '';
-  const roleIsObject = role && typeof role === 'object';
-  accessState.roleId = roleIsObject ? role.id || '' : role || '';
-  accessState.roleName = roleIsObject ? role.name || '' : '';
-  accessState.roleAdminAccess = Boolean(roleIsObject && (role.admin_access || role.adminAccess));
-  accessState.previewBaseUrl = user?.preview?.baseUrl || user?.preview?.base_url || user?.storefrontPreviewBaseUrl || '';
+  Object.assign(accessState, normalizeAccessProfile(user));
 }
 
 function openTab(tabId) {

@@ -10,10 +10,12 @@ import org.springframework.util.StringUtils;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -21,6 +23,8 @@ import java.util.stream.Collectors;
 
 @Service
 public class MarketingContentService {
+    static final int MAX_MEDIA_CANDIDATES = 32;
+    private static final String HOME_PROMO_PLACEMENT = "home_promo";
 
     private final DirectusMarketingClient client;
     private final DirectusContentClient contentClient;
@@ -63,38 +67,79 @@ public class MarketingContentService {
         this.enabled = enabled;
     }
 
-    public List<MarketingContentModels.Campaign> getActiveCampaigns(String placement, Integer requestedLimit) {
-        return resolveActiveCampaigns(placement, requestedLimit, 12);
+    record CampaignSelection(List<MarketingContentModels.Campaign> campaigns, OffsetDateTime nextBoundary) {
     }
 
-    private List<MarketingContentModels.Campaign> resolveActiveCampaigns(
+    public List<MarketingContentModels.Campaign> getActiveCampaigns(String placement, Integer requestedLimit) {
+        return resolveActiveCampaigns(placement, requestedLimit, 12, false).campaigns();
+    }
+
+    CampaignSelection getActiveCampaignsWithBoundary(String placement, Integer requestedLimit) {
+        return resolveActiveCampaigns(placement, requestedLimit, 12,
+                HOME_PROMO_PLACEMENT.equals(normalizePlacement(placement)));
+    }
+
+    private CampaignSelection resolveActiveCampaigns(
             String placement,
             Integer requestedLimit,
-            int maximumLimit
+            int maximumLimit,
+            boolean withBoundary
     ) {
-        if (!enabled) return List.of();
+        if (!enabled) return new CampaignSelection(List.of(), null);
         String normalizedPlacement = normalizePlacement(placement);
         int limit = normalizedPlacement.equals("sitewide_announcement")
                 ? 1
                 : normalizeLimit(requestedLimit, maximumLimit);
         OffsetDateTime now = OffsetDateTime.now(clock);
-        List<DirectusMarketingClient.DirectusCampaign> campaigns = client.fetchPublishedCampaigns()
-                .stream()
-                .filter(campaign -> isEffective(campaign.activeFrom(), campaign.activeTo(), now))
+        List<DirectusMarketingClient.DirectusCampaign> allCampaigns = client.fetchPublishedCampaigns();
+        List<DirectusMarketingClient.DirectusCampaign> candidates = allCampaigns.stream()
+                .filter(campaign -> withBoundary
+                        ? "published".equals(campaign.status())
+                                && (campaign.activeTo() == null || campaign.activeTo().isAfter(now))
+                        : isEffective(campaign.activeFrom(), campaign.activeTo(), now))
                 .toList();
-        if (campaigns.isEmpty()) return List.of();
+        if (candidates.isEmpty()) return new CampaignSelection(List.of(), null);
 
-        Map<UUID, PromotionView> promotions = adminService.activePromotions().stream()
+        List<PromotionView> availablePromotions = withBoundary ? adminService.listPromotions() : adminService.activePromotions();
+        Map<UUID, PromotionView> promotions = availablePromotions.stream()
                 .collect(Collectors.toMap(PromotionView::id, Function.identity(), (left, right) -> left));
         Map<UUID, PromoCodeView> promoCodes = adminService.listPromoCodes().stream()
-                .filter(PromoCodeView::activeNow)
+                .filter(promoCode -> withBoundary || promoCode.activeNow())
                 .collect(Collectors.toMap(PromoCodeView::id, Function.identity(), (left, right) -> left));
         List<DirectusMarketingClient.DirectusCreative> creatives = client.fetchPublishedCreatives(
-                campaigns.stream().map(DirectusMarketingClient.DirectusCampaign::id).toList(),
+                candidates.stream().map(DirectusMarketingClient.DirectusCampaign::id).toList(),
                 normalizedPlacement
         );
+        List<DirectusMarketingClient.DirectusCampaign> campaigns = candidates;
+        if (withBoundary) {
+            creatives = creatives.stream()
+                    .filter(creative -> "published".equals(creative.status())
+                            && HOME_PROMO_PLACEMENT.equals(normalizePlacement(creative.placement())))
+                    .toList();
+            campaigns = candidates.stream()
+                    .filter(campaign -> isEffective(campaign.activeFrom(), campaign.activeTo(), now))
+                    .toList();
+        }
+        OffsetDateTime boundary = withBoundary
+                ? nextBoundary(candidates, creatives, promotions, promoCodes, now)
+                : null;
+        List<DirectusMarketingClient.DirectusCreative> effectiveCreatives = creatives.stream()
+                .filter(creative -> isEffective(creative.activeFrom(), creative.activeTo(), now))
+                .toList();
+        if (withBoundary) {
+            Set<Integer> activeCampaignIds = campaigns.stream()
+                    .map(DirectusMarketingClient.DirectusCampaign::id)
+                    .collect(Collectors.toSet());
+            effectiveCreatives = effectiveCreatives.stream()
+                    .filter(creative -> activeCampaignIds.contains(creative.campaign()))
+                    .toList();
+            if (effectiveCreatives.isEmpty()) {
+                return new CampaignSelection(List.of(), boundary);
+            }
+        }
+        List<DirectusMarketingClient.DirectusCreative> fileCreatives = withBoundary ? effectiveCreatives : creatives;
         Set<String> fileIds = new LinkedHashSet<>();
-        creatives.forEach(creative -> {
+        fileCreatives.forEach(creative -> {
             addFileId(fileIds, creative.image());
             addFileId(fileIds, creative.mobileImage());
         });
@@ -105,8 +150,7 @@ public class MarketingContentService {
                         Function.identity(),
                         (left, right) -> left
                 ));
-        Map<Integer, List<DirectusMarketingClient.DirectusCreative>> creativesByCampaign = creatives.stream()
-                .filter(creative -> isEffective(creative.activeFrom(), creative.activeTo(), now))
+        Map<Integer, List<DirectusMarketingClient.DirectusCreative>> creativesByCampaign = effectiveCreatives.stream()
                 .collect(Collectors.groupingBy(DirectusMarketingClient.DirectusCreative::campaign));
 
         Comparator<MarketingContentModels.Campaign> order = Comparator
@@ -115,7 +159,7 @@ public class MarketingContentService {
                 .thenComparing(MarketingContentModels.Campaign::sort, Comparator.nullsLast(Integer::compareTo))
                 .thenComparing(MarketingContentModels.Campaign::id);
 
-        return campaigns.stream()
+        List<MarketingContentModels.Campaign> result = campaigns.stream()
                 .map(campaign -> toCampaign(
                         campaign,
                         creativesByCampaign.getOrDefault(campaign.id(), List.of()),
@@ -127,12 +171,14 @@ public class MarketingContentService {
                 .sorted(order)
                 .limit(limit)
                 .toList();
+        return new CampaignSelection(result, boundary);
     }
 
     public MarketingContentModels.Campaign getActiveCampaignBySlug(String slug) {
         if (!StringUtils.hasText(slug)) throw new IllegalArgumentException("Campaign slug is required");
         String normalizedSlug = slug.trim().toLowerCase(Locale.ROOT);
-        return resolveActiveCampaigns("", Integer.MAX_VALUE, Integer.MAX_VALUE).stream()
+        return resolveActiveCampaigns("", Integer.MAX_VALUE, Integer.MAX_VALUE, false).campaigns()
+                .stream()
                 .filter(campaign -> normalizedSlug.equals(campaign.slug()))
                 .findFirst()
                 .orElseThrow(() -> new ContentNotFoundException("Active campaign not found: " + normalizedSlug));
@@ -208,7 +254,7 @@ public class MarketingContentService {
                 .collect(Collectors.groupingBy(
                         DirectusMarketingClient.DirectusSectionBanner::pageSection,
                         Collectors.mapping(
-                                relation -> toCreative(relation.banner(), files),
+                                relation -> toCreative(relation.banner(), files, !accessMode.isPreview()),
                                 Collectors.collectingAndThen(Collectors.toList(), list -> list.stream()
                                         .sorted(Comparator
                                                 .comparing(
@@ -224,6 +270,63 @@ public class MarketingContentService {
                                         .toList())
                         )
                 ));
+    }
+
+    public boolean isPublishedOperationalMedia(UUID mediaId, List<OperationalMediaReference> references) {
+        if (!enabled) return false;
+        List<DirectusMarketingClient.DirectusCreative> candidates =
+                client.fetchPublishedCreativesForMedia(mediaId, MAX_MEDIA_CANDIDATES + 1);
+        if (candidates.size() > MAX_MEDIA_CANDIDATES) return false;
+
+        String fileId = mediaId.toString();
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        Map<Integer, Integer> creativeCampaigns = candidates.stream()
+                .filter(creative -> fileId.equals(creative.image()) || fileId.equals(creative.mobileImage()))
+                .filter(creative -> "published".equals(creative.status()))
+                .filter(creative -> isEffective(creative.activeFrom(), creative.activeTo(), now))
+                .filter(creative -> creative.id() != null && creative.campaign() != null)
+                .collect(Collectors.toMap(
+                        DirectusMarketingClient.DirectusCreative::id,
+                        DirectusMarketingClient.DirectusCreative::campaign,
+                        (first, duplicate) -> first
+                ));
+        Map<Integer, List<OperationalMediaReference>> matching = references.stream()
+                .filter(reference -> Objects.equals(reference.campaignId(), creativeCampaigns.get(reference.creativeId())))
+                .collect(Collectors.groupingBy(OperationalMediaReference::campaignId));
+        if (matching.isEmpty()) return false;
+
+        return client.fetchPublishedCampaignsByIds(matching.keySet()).stream()
+                .filter(campaign -> matching.containsKey(campaign.id()))
+                .filter(campaign -> "published".equals(campaign.status()))
+                .filter(campaign -> isEffective(campaign.activeFrom(), campaign.activeTo(), now))
+                .anyMatch(campaign -> hasActiveOperationalDefinition(campaign, matching.get(campaign.id())));
+    }
+
+    private boolean hasActiveOperationalDefinition(
+            DirectusMarketingClient.DirectusCampaign campaign, List<OperationalMediaReference> references
+    ) {
+        String kind = normalizeKind(campaign.operationalLinkType());
+        UUID definitionId = switch (kind) {
+            case "promotion" -> parseUuid(campaign.promotionId());
+            case "promo_code" -> parseUuid(campaign.promoCodeId());
+            default -> null;
+        };
+        if (definitionId == null || references.stream().noneMatch(reference ->
+                kind.equals(reference.kind()) && definitionId.equals(reference.definitionId()))) {
+            return false;
+        }
+        try {
+            return switch (kind) {
+                case "promotion" -> adminService.getPromotion(definitionId).activeNow();
+                case "promo_code" -> adminService.getPromoCode(definitionId).activeNow();
+                default -> false;
+            };
+        } catch (IllegalArgumentException missingDefinition) {
+            return false;
+        }
+    }
+
+    public record OperationalMediaReference(int creativeId, int campaignId, String kind, UUID definitionId) {
     }
 
     private MarketingContentModels.Campaign toCampaign(
@@ -253,7 +356,7 @@ public class MarketingContentService {
                                 Comparator.nullsLast(Integer::compareTo)
                         )
                         .thenComparing(DirectusMarketingClient.DirectusCreative::id))
-                .map(creative -> toCreative(creative, files))
+                .map(creative -> toCreative(creative, files, true))
                 .toList();
         return new MarketingContentModels.Campaign(
                 String.valueOf(campaign.id()),
@@ -320,7 +423,8 @@ public class MarketingContentService {
 
     private MarketingContentModels.Creative toCreative(
             DirectusMarketingClient.DirectusCreative creative,
-            Map<String, DirectusContentClient.DirectusFileAsset> files
+            Map<String, DirectusContentClient.DirectusFileAsset> files,
+            boolean publishedMedia
     ) {
         return new MarketingContentModels.Creative(
                 String.valueOf(creative.id()),
@@ -332,8 +436,8 @@ public class MarketingContentService {
                 creative.eyebrow(),
                 creative.title(),
                 htmlSanitizer.sanitize(creative.description()),
-                media(creative.image(), creative.imageAlt(), files),
-                media(creative.mobileImage(), creative.mobileImageAlt(), files),
+                media(creative.image(), creative.imageAlt(), files, publishedMedia),
+                media(creative.mobileImage(), creative.mobileImageAlt(), files, publishedMedia),
                 creative.primaryCtaLabel(),
                 safeUrl(creative.primaryCtaUrl()),
                 creative.secondaryCtaLabel(),
@@ -348,13 +452,14 @@ public class MarketingContentService {
     private ContentModels.MediaAsset media(
             String id,
             String alt,
-            Map<String, DirectusContentClient.DirectusFileAsset> files
+            Map<String, DirectusContentClient.DirectusFileAsset> files,
+            boolean publishedMedia
     ) {
         if (!StringUtils.hasText(id)) return null;
         DirectusContentClient.DirectusFileAsset file = files.get(id);
         return new ContentModels.MediaAsset(
                 id,
-                client.assetUrl(id),
+                publishedMedia ? contentClient.publishedAssetUrl(id) : client.assetUrl(id),
                 file != null ? file.width() : null,
                 file != null ? file.height() : null,
                 StringUtils.hasText(alt) ? alt.trim() : "",
@@ -376,6 +481,74 @@ public class MarketingContentService {
         return collection != null && "published".equalsIgnoreCase(collection.status())
                 ? new MarketingContentModels.StorefrontCollectionLink(collection.key(), collection.title())
                 : null;
+    }
+
+    private OffsetDateTime nextBoundary(
+            List<DirectusMarketingClient.DirectusCampaign> candidates,
+            List<DirectusMarketingClient.DirectusCreative> creatives,
+            Map<UUID, PromotionView> promotions,
+            Map<UUID, PromoCodeView> promoCodes,
+            OffsetDateTime now
+    ) {
+        Map<Integer, Window> campaignWindows = new HashMap<>();
+        for (DirectusMarketingClient.DirectusCampaign campaign : candidates) {
+            Window operational = switch (normalizeKind(campaign.operationalLinkType())) {
+                case "none" -> Window.UNBOUNDED;
+                case "promotion" -> promotionWindow(promotions.get(parseUuid(campaign.promotionId())));
+                case "promo_code" -> promoCodeWindow(promoCodes.get(parseUuid(campaign.promoCodeId())));
+                default -> null;
+            };
+            if (operational != null) {
+                campaignWindows.put(campaign.id(),
+                        operational.intersect(new Window(campaign.activeFrom(), campaign.activeTo())));
+            }
+        }
+
+        OffsetDateTime next = null;
+        for (DirectusMarketingClient.DirectusCreative creative : creatives) {
+            Window campaignWindow = campaignWindows.get(creative.campaign());
+            if (campaignWindow == null) {
+                continue;
+            }
+            OffsetDateTime boundary = campaignWindow
+                    .intersect(new Window(creative.activeFrom(), creative.activeTo()))
+                    .nextBoundary(now);
+            if (boundary != null && (next == null || boundary.isBefore(next))) {
+                next = boundary;
+            }
+        }
+        return next;
+    }
+
+    private Window promotionWindow(PromotionView promotion) {
+        return promotion != null && "ACTIVE".equalsIgnoreCase(promotion.status())
+                ? new Window(promotion.startsAt(), promotion.endsAt())
+                : null;
+    }
+
+    private Window promoCodeWindow(PromoCodeView promoCode) {
+        return promoCode != null && "ACTIVE".equalsIgnoreCase(promoCode.status())
+                ? new Window(promoCode.startsAt(), promoCode.endsAt())
+                : null;
+    }
+
+    private record Window(OffsetDateTime start, OffsetDateTime end) {
+        private static final Window UNBOUNDED = new Window(null, null);
+
+        Window intersect(Window other) {
+            OffsetDateTime latestStart = start == null || (other.start != null && other.start.isAfter(start))
+                    ? other.start : start;
+            OffsetDateTime earliestEnd = end == null || (other.end != null && other.end.isBefore(end))
+                    ? other.end : end;
+            return new Window(latestStart, earliestEnd);
+        }
+
+        OffsetDateTime nextBoundary(OffsetDateTime now) {
+            if (end != null && (!end.isAfter(now) || (start != null && !start.isBefore(end)))) {
+                return null;
+            }
+            return start != null && start.isAfter(now) ? start : end;
+        }
     }
 
     private boolean isEffective(OffsetDateTime start, OffsetDateTime end, OffsetDateTime now) {

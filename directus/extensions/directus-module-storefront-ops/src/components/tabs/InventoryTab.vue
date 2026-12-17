@@ -9,7 +9,7 @@
       <div class="pane-header">
         <div>
           <h2>Остатки</h2>
-          <p>{{ inventoryState.items.length }} вариантов</p>
+          <p>{{ filteredInventory.length }} из {{ inventoryState.items.length }}</p>
         </div>
       </div>
 

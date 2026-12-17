@@ -7,6 +7,7 @@ import com.example.order.domain.Order;
 import com.example.order.domain.OrderItem;
 import com.example.order.repository.OrderRepository;
 import com.example.order.service.OrderService;
+import com.example.payment.domain.CheckoutMethod;
 import com.example.payment.domain.Payment;
 import com.example.payment.domain.PaymentRefund;
 import com.example.payment.domain.PaymentRefundItem;
@@ -16,6 +17,8 @@ import com.example.payment.repository.PaymentRefundItemRepository;
 import com.example.payment.repository.PaymentRefundRepository;
 import com.example.payment.repository.PaymentRepository;
 import com.example.payment.repository.SavedPaymentMethodRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,8 +32,10 @@ import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -39,6 +44,11 @@ import java.util.stream.Collectors;
 public class PaymentService {
     private static final Logger LOGGER = LoggerFactory.getLogger(PaymentService.class);
     private static final int RECEIPT_ITEM_DESCRIPTION_LIMIT = 128;
+    private static final String PROMO_DISCOUNT_TYPE = "PROMO_CODE";
+    private static final Set<PaymentStatus> PAYMENT_STATUSES_PREVENTING_PROMO_RELEASE =
+            Set.of(PaymentStatus.PENDING, PaymentStatus.COMPLETED, PaymentStatus.REFUNDED, PaymentStatus.FAILED);
+    private static final Set<String> PAID_OR_FULFILLED_ORDER_STATUSES = Set.of(
+            "PAID", "PROCESSING", "READY_FOR_PICKUP", "SHIPPED", "DELIVERED", "RECEIVED", "COMPLETED", "REFUNDED");
 
     private final PaymentRepository paymentRepository;
     private final PaymentRefundRepository paymentRefundRepository;
@@ -50,6 +60,9 @@ public class PaymentService {
     private final OrderService orderService;
     private final FiscalConfigurationProvider fiscalConfigurationProvider;
     private final PromoCodeRedemptionRecorder promoCodeRedemptionRecorder;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Autowired
     public PaymentService(PaymentRepository paymentRepository,
@@ -81,11 +94,20 @@ public class PaymentService {
                                          Boolean savePaymentMethod,
                                          String merchantCustomerId,
                                          String confirmationMode) {
+        return createYooKassaPayment(orderId, receiptEmail, returnUrl, idempotencyKey,
+                savePaymentMethod, merchantCustomerId, confirmationMode, null);
+    }
+
+    public Payment createYooKassaPayment(UUID orderId, String receiptEmail, String returnUrl,
+                                         String idempotencyKey, Boolean savePaymentMethod,
+                                         String merchantCustomerId, String confirmationMode,
+                                         CheckoutMethod checkoutMethod) {
         if (yooKassaClient == null) {
             throw new IllegalStateException("YooKassa integration is disabled (set yookassa.enabled=true to enable).");
         }
         Order order = orderRepository.findWithItemsById(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderId));
+        lockPromoOrder(order);
         if (isOrderRefunded(order)) {
             throw new IllegalStateException("Order has been refunded and cannot be paid");
         }
@@ -102,34 +124,47 @@ public class PaymentService {
         }
 
         Payment latest = paymentRepository.findTopByOrderIdOrderByPaymentDateDesc(orderId).orElse(null);
+        if (latest != null && latest.getStatus() == PaymentStatus.COMPLETED) {
+            syncOrderWithPayment(order, latest, latest.getStatus(), false);
+            return latest;
+        }
         if (isOrderPaid(order)) {
-            if (latest != null && latest.getStatus() == PaymentStatus.COMPLETED) {
-                syncOrderWithPayment(order, latest, latest.getStatus());
-                return latest;
-            }
             throw new IllegalStateException("Order already paid");
         }
-        if (latest != null) {
-            if (latest.getStatus() == PaymentStatus.PENDING && isPendingPaymentReusable(latest)) {
-                syncOrderWithPayment(order, latest, latest.getStatus());
-                return latest;
-            }
-            if (latest.getStatus() == PaymentStatus.COMPLETED) {
-                syncOrderWithPayment(order, latest, latest.getStatus());
-                return latest;
-            }
+        if (isCancelledStatus(order.getStatus()) && !isPromoOrder(order)) {
+            throw new IllegalStateException("Cancelled order cannot be paid; start a new checkout");
+        }
+        boolean promo = isPromoOrder(order);
+        if (promo && (isCancelledStatus(order.getStatus()) || !order.isPromoCodeHoldActive())) {
+            throw new IllegalStateException("Promo code reservation is not active; start a new checkout");
+        }
+        if (latest != null && latest.getStatus() == PaymentStatus.PENDING
+                && (promo || isPendingPaymentReusable(latest))) {
+            syncOrderWithPayment(order, latest, latest.getStatus(), false);
+            return latest;
+        }
+        if (promo && latest != null) {
+            throw new IllegalStateException("The existing payment must be reconciled before checkout can continue");
         }
 
-        String effectiveKey = resolveIdempotencyKey(orderId, latest, idempotencyKey);
+        String effectiveKey = promo ? buildIdempotencyKey(orderId) : resolveIdempotencyKey(orderId, latest, idempotencyKey);
 
         YooKassaClient.CreatePaymentRequest request = new YooKassaClient.CreatePaymentRequest();
         request.amount = YooKassaClient.Amount.of(formatAmount(order.getTotalAmount()), order.getTotalAmount().getCurrency());
         request.capture = true;
-        request.description = "Order " + order.getId();
+        request.description = "Постельное Белье-ЮГ · Заказ №" + order.getId().toString().substring(0, 8);
         request.confirmation = createConfirmation(returnUrl, confirmationMode);
+        if (checkoutMethod != null) {
+            if (!"redirect".equalsIgnoreCase(request.confirmation.type)) {
+                throw new IllegalArgumentException("Payment method requires redirect");
+            }
+            request.paymentMethodData = new YooKassaClient.PaymentMethodData();
+            request.paymentMethodData.type = checkoutMethod.providerType();
+        }
         request.metadata = YooKassaClient.Metadata.of(order.getId().toString(), order.getPublicToken());
         request.receipt = buildReceipt(order, resolvedEmail);
-        if (Boolean.TRUE.equals(savePaymentMethod)) {
+        if (Boolean.TRUE.equals(savePaymentMethod)
+                && (checkoutMethod == null || checkoutMethod == CheckoutMethod.CARD)) {
             request.savePaymentMethod = true;
             if (merchantCustomerId != null && !merchantCustomerId.isBlank()) {
                 request.merchantCustomerId = merchantCustomerId;
@@ -144,10 +179,20 @@ public class PaymentService {
         payment.setProviderPaymentId(response.id);
         applyConfirmationDetails(payment, response.confirmation, request.confirmation);
         applyReceiptDetails(payment, response);
-        payment.setStatus(mapYooKassaStatus(response.status));
+        PaymentStatus mappedStatus = mapYooKassaStatus(response.status);
+        if (promo) {
+            assertMetadataMatches(response, order);
+            assertAmountMatches(response, order);
+            if (response.status == null || mappedStatus == PaymentStatus.FAILED) {
+                LOGGER.warn("Unrecognized YooKassa status for promo payment {}; keeping it pending", response.id);
+                mappedStatus = PaymentStatus.PENDING;
+            }
+        }
+        payment.setStatus(mappedStatus);
         payment = paymentRepository.save(payment);
+        applyConfirmedMethod(payment, response);
 
-        syncOrderWithPayment(order, payment, payment.getStatus());
+        syncOrderWithPayment(order, payment, payment.getStatus(), true);
         persistSavedPaymentMethod(order, response);
         return payment;
     }
@@ -205,6 +250,7 @@ public class PaymentService {
                 payment.getProviderPaymentId(),
                 payment.getMethod(),
                 payment.getStatus(),
+                payment.getConfirmationType(),
                 payment.getAmount(),
                 payment.getReceiptRegistration(),
                 payment.getReceiptUrl(),
@@ -231,43 +277,55 @@ public class PaymentService {
     }
 
     private PaymentUpdateResult refreshYooKassaPaymentInternal(String providerPaymentId) {
-        YooKassaClient.CreatePaymentResponse response = yooKassaClient.getPayment(providerPaymentId);
-        if (response == null) {
-            throw new IllegalStateException("Failed to fetch YooKassa payment: " + providerPaymentId);
-        }
-        if (response.id != null && !response.id.equals(providerPaymentId)) {
-            throw new IllegalStateException("YooKassa payment id mismatch");
-        }
         Payment payment = paymentRepository.findByProviderPaymentId(providerPaymentId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found: " + providerPaymentId));
         UUID orderId = payment.getOrderId();
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderId));
+        lockPromoOrder(order);
+        refreshPromoPayment(order, payment);
+
+        YooKassaClient.CreatePaymentResponse response = yooKassaClient.getPayment(providerPaymentId);
+        if (response == null) {
+            throw new IllegalStateException("Failed to fetch YooKassa payment: " + providerPaymentId);
+        }
+        boolean promo = isPromoOrder(order);
+        if ((promo || response.id != null) && !providerPaymentId.equals(response.id)) {
+            throw new IllegalStateException("YooKassa payment id mismatch");
+        }
         assertMetadataMatches(response, order);
         assertAmountMatches(response, order);
 
         PaymentStatus previousStatus = payment.getStatus();
-        if (previousStatus != PaymentStatus.REFUNDED) {
-            PaymentStatus nextStatus = mapYooKassaStatus(response.status);
-            if (previousStatus != nextStatus) {
-                payment.setStatus(nextStatus);
-            }
-            applyConfirmationDetails(payment, response.confirmation, null);
-            applyReceiptDetails(payment, response);
-            payment = paymentRepository.save(payment);
-            persistSavedPaymentMethod(order, response);
-
-            boolean isCurrent = isCurrentPayment(order, payment);
-            if (isCurrent) {
-                syncOrderWithPayment(order, payment, payment.getStatus());
-            }
-            boolean completedNow = isCurrent
-                    && previousStatus != PaymentStatus.COMPLETED
-                    && payment.getStatus() == PaymentStatus.COMPLETED;
-            return new PaymentUpdateResult(payment, completedNow);
+        PaymentStatus nextStatus = mapYooKassaStatus(response.status);
+        if (promo && (response.status == null || nextStatus == PaymentStatus.FAILED)) {
+            throw new IllegalStateException("Unrecognized YooKassa status for promo payment " + providerPaymentId);
         }
+        if (previousStatus == PaymentStatus.REFUNDED
+                || (promo && previousStatus != nextStatus
+                    && (previousStatus == PaymentStatus.COMPLETED || previousStatus == PaymentStatus.CANCELLED))) {
+            return new PaymentUpdateResult(payment, false);
+        }
+        if (previousStatus != nextStatus) {
+            payment.setStatus(nextStatus);
+        }
+        applyConfirmationDetails(payment, response.confirmation, null);
+        applyReceiptDetails(payment, response);
+        payment = paymentRepository.save(payment);
+        applyConfirmedMethod(payment, response);
+        persistSavedPaymentMethod(order, response);
 
-        return new PaymentUpdateResult(payment, false);
+        boolean isCurrent = isCurrentPayment(order, payment);
+        if (isCurrent) {
+            syncOrderWithPayment(order, payment, nextStatus, true);
+        } else if (promo && order.isPromoCodeHoldActive() && nextStatus == PaymentStatus.COMPLETED
+                && promoCodeRedemptionRecorder != null) {
+            promoCodeRedemptionRecorder.recordPaidOrder(order);
+        }
+        boolean completedNow = isCurrent
+                && previousStatus != PaymentStatus.COMPLETED
+                && nextStatus == PaymentStatus.COMPLETED;
+        return new PaymentUpdateResult(payment, completedNow);
     }
 
     public record PaymentUpdateResult(Payment payment, boolean completedNow) {}
@@ -287,43 +345,62 @@ public class PaymentService {
         if (yooKassaClient == null) {
             throw new IllegalStateException("YooKassa integration is disabled (set yookassa.enabled=true to enable).");
         }
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderId));
+        lockPromoOrder(order);
         Payment payment = paymentRepository.findTopByOrderIdOrderByPaymentDateDesc(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found for order: " + orderId));
-        if (payment.getProviderPaymentId() == null || payment.getProviderPaymentId().isBlank()) {
+        String providerId = payment.getProviderPaymentId();
+        if (!StringUtils.hasText(providerId)) {
             throw new IllegalArgumentException("Provider payment id missing for order: " + orderId);
         }
-        if (payment.getStatus() == PaymentStatus.CANCELLED) {
+        boolean promo = isPromoOrder(order);
+        if (payment.getStatus() == PaymentStatus.CANCELLED && (!promo || !order.isPromoCodeHoldActive())) {
             return payment;
         }
-        YooKassaClient.CreatePaymentResponse current = yooKassaClient.getPayment(payment.getProviderPaymentId());
+        if (promo && (payment.getStatus() == PaymentStatus.COMPLETED || payment.getStatus() == PaymentStatus.REFUNDED)) {
+            throw new IllegalStateException("Only payments waiting_for_capture can be cancelled");
+        }
+        YooKassaClient.CreatePaymentResponse current = yooKassaClient.getPayment(providerId);
         if (current == null || current.status == null) {
             throw new PaymentProcessingException("Failed to verify YooKassa payment status before cancel");
         }
-        if (!"waiting_for_capture".equalsIgnoreCase(current.status)) {
-            throw new IllegalStateException("Only payments waiting_for_capture can be cancelled");
+        if (promo) {
+            validatePromoPaymentResponse(current, order, providerId);
         }
-
-        YooKassaClient.CreatePaymentResponse response = yooKassaClient.cancelPayment(
-                payment.getProviderPaymentId(),
-                buildCancelIdempotencyKey(payment)
-        );
-        if (response == null || response.id == null) {
-            throw new PaymentProcessingException("Failed to cancel YooKassa payment");
+        YooKassaClient.CreatePaymentResponse response = current;
+        if (!promo || !"canceled".equalsIgnoreCase(current.status)) {
+            if (!"waiting_for_capture".equalsIgnoreCase(current.status)
+                    || (promo && payment.getStatus() == PaymentStatus.CANCELLED)) {
+                throw new IllegalStateException("Only payments waiting_for_capture can be cancelled");
+            }
+            response = yooKassaClient.cancelPayment(providerId, buildCancelIdempotencyKey(payment));
+            if (response == null || response.id == null) {
+                throw new PaymentProcessingException("Failed to cancel YooKassa payment");
+            }
+            if (promo) {
+                validatePromoPaymentResponse(response, order, providerId);
+            }
         }
-        PaymentStatus nextStatus = mapYooKassaStatus(response.status);
-        if (nextStatus != PaymentStatus.CANCELLED) {
+        if (mapYooKassaStatus(response.status) != PaymentStatus.CANCELLED) {
             throw new PaymentProcessingException("YooKassa payment cancel did not complete (status: " + response.status + ")");
         }
         payment.setStatus(PaymentStatus.CANCELLED);
         applyReceiptDetails(payment, response);
         paymentRepository.save(payment);
 
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderId));
         if (isCurrentPayment(order, payment)) {
-            syncOrderWithPayment(order, payment, payment.getStatus());
+            syncOrderWithPayment(order, payment, payment.getStatus(), true);
         }
         return payment;
+    }
+
+    private void validatePromoPaymentResponse(YooKassaClient.CreatePaymentResponse response, Order order, String providerId) {
+        if (!providerId.equals(response.id)) {
+            throw new IllegalStateException("YooKassa payment id mismatch");
+        }
+        assertMetadataMatches(response, order);
+        assertAmountMatches(response, order);
     }
 
     public Payment handleYooKassaRefundWebhook(String refundId, String paymentIdHint) {
@@ -347,6 +424,8 @@ public class PaymentService {
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found: " + response.paymentId));
         Order order = orderRepository.findById(payment.getOrderId())
                 .orElseThrow(() -> new IllegalArgumentException("Order not found: " + payment.getOrderId()));
+        lockPromoOrder(order);
+        refreshPromoPayment(order, payment);
         assertRefundMetadataMatches(response, order);
         return applyRefundResponse(payment, order, response);
     }
@@ -384,7 +463,13 @@ public class PaymentService {
         if (yooKassaClient == null) {
             throw new IllegalStateException("YooKassa integration is disabled (set yookassa.enabled=true to enable).");
         }
-        Payment payment = paymentRepository.findTopByOrderIdOrderByPaymentDateDesc(orderId)
+        Order lockedOrder = null;
+        if (orderRepository.existsByIdAndAppliedCartDiscountType(orderId, PROMO_DISCOUNT_TYPE)) {
+            lockedOrder = orderRepository.findWithItemsById(orderId)
+                    .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderId));
+            lockPromoOrder(lockedOrder);
+        }
+        Payment payment = paymentRepository.findTopForRefundByOrderIdOrderByPaymentDateDesc(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found for order: " + orderId));
         if (payment.getProviderPaymentId() == null || payment.getProviderPaymentId().isBlank()) {
             throw new IllegalArgumentException("Provider payment id missing for order: " + orderId);
@@ -395,7 +480,7 @@ public class PaymentService {
         if (paymentRefundRepository.existsByPaymentIdAndRefundStatus(payment.getId(), "PENDING")) {
             throw new IllegalStateException("A refund is already pending for this payment");
         }
-        Order order = orderRepository.findWithItemsById(orderId)
+        Order order = lockedOrder != null ? lockedOrder : orderRepository.findWithItemsById(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderId));
         long totalRefunded = Math.max(0L, valueOrZero(
                 paymentRefundRepository.sumAmountByPaymentIdAndStatus(payment.getId(), "SUCCEEDED")
@@ -741,7 +826,7 @@ public class PaymentService {
 
     private PaymentStatus mapYooKassaStatus(String status) {
         if (status == null) return PaymentStatus.PENDING;
-        return switch (status.toLowerCase()) {
+        return switch (status.toLowerCase(Locale.ROOT)) {
             case "pending", "waiting_for_capture" -> PaymentStatus.PENDING;
             case "succeeded" -> PaymentStatus.COMPLETED;
             case "canceled" -> PaymentStatus.CANCELLED;
@@ -872,13 +957,33 @@ public class PaymentService {
         }
     }
 
-    private void syncOrderWithPayment(Order order, Payment payment, PaymentStatus status) {
-        if (order == null || payment == null || status == null) {
+    private void syncOrderWithPayment(Order order, Payment payment, PaymentStatus status, boolean providerConfirmed) {
+        boolean promo = isPromoOrder(order);
+        boolean paid = isOrderPaid(order);
+        if (promo && (status == PaymentStatus.CANCELLED || status == PaymentStatus.FAILED)) {
+            if (!providerConfirmed || status != PaymentStatus.CANCELLED || order.isPromoCodeRedemptionRecorded()) {
+                return;
+            }
+            if (order.isPromoCodeHoldActive()) {
+                if (paymentRepository.existsByOrderIdAndIdNotAndStatusIn(
+                        order.getId(), payment.getId(), PAYMENT_STATUSES_PREVENTING_PROMO_RELEASE)) {
+                    return;
+                }
+                if (orderRepository.releasePromoCodeHold(order.getId()) == 0) {
+                    return;
+                }
+                order.setPromoCodeHoldActive(false);
+            }
+        }
+        if (promo && status == PaymentStatus.PENDING && !order.isPromoCodeHoldActive()) {
             return;
         }
+        boolean confirmedPromoCompletion = promo && providerConfirmed && status == PaymentStatus.COMPLETED
+                && order.isPromoCodeHoldActive();
+
         String previousStatus = order.getStatus();
         boolean changed = false;
-        if (order.getPaymentId() == null || !order.getPaymentId().equals(payment.getId())) {
+        if (!Objects.equals(order.getPaymentId(), payment.getId())) {
             order.setPaymentId(payment.getId());
             changed = true;
         }
@@ -886,24 +991,25 @@ public class PaymentService {
             if (changed) {
                 orderRepository.save(order);
             }
+            if (confirmedPromoCompletion && promoCodeRedemptionRecorder != null) {
+                promoCodeRedemptionRecorder.recordPaidOrder(order);
+            }
             return;
         }
-        boolean completedNow = status == PaymentStatus.COMPLETED && !isOrderPaid(order);
+        boolean completedNow = status == PaymentStatus.COMPLETED && !paid;
         if (status == PaymentStatus.COMPLETED) {
-            if (!isOrderPaid(order)) {
+            if (completedNow) {
                 order.setStatus("PAID");
                 changed = true;
             }
         } else if (status == PaymentStatus.CANCELLED || status == PaymentStatus.FAILED) {
-            if (!isOrderPaid(order)) {
+            if (!paid) {
                 order.setStatus("CANCELLED");
                 changed = true;
             }
-        } else if (!isOrderPaid(order)) {
-            if (order.getStatus() == null || !"PENDING".equalsIgnoreCase(order.getStatus())) {
-                order.setStatus("PENDING");
-                changed = true;
-            }
+        } else if (!paid && !"PENDING".equalsIgnoreCase(order.getStatus())) {
+            order.setStatus("PENDING");
+            changed = true;
         }
         if (changed) {
             orderRepository.save(order);
@@ -911,13 +1017,30 @@ public class PaymentService {
         if (changed && isCancelledStatus(order.getStatus()) && !isCancelledStatus(previousStatus)) {
             restockOrder(order.getId(), "PAYMENT_CANCELLED", "restock-cancel-" + order.getId());
         }
-        if (completedNow && promoCodeRedemptionRecorder != null) {
+        if ((completedNow || confirmedPromoCompletion) && promoCodeRedemptionRecorder != null) {
             promoCodeRedemptionRecorder.recordPaidOrder(order);
         }
     }
 
+    private boolean isPromoOrder(Order order) {
+        return PROMO_DISCOUNT_TYPE.equals(order.getAppliedCartDiscountType());
+    }
+
+    private void lockPromoOrder(Order order) {
+        if (isPromoOrder(order) && promoCodeRedemptionRecorder != null) {
+            promoCodeRedemptionRecorder.lockOrderForPayment(order);
+        }
+    }
+
+    private void refreshPromoPayment(Order order, Payment payment) {
+        if (isPromoOrder(order) && entityManager != null) {
+            entityManager.refresh(payment);
+        }
+    }
+
     private boolean isOrderPaid(Order order) {
-        return order != null && "PAID".equalsIgnoreCase(order.getStatus());
+        return order != null && order.getStatus() != null
+                && PAID_OR_FULFILLED_ORDER_STATUSES.contains(order.getStatus().toUpperCase(Locale.ROOT));
     }
 
     private boolean isOrderRefunded(Order order) {
@@ -986,6 +1109,12 @@ public class PaymentService {
         refund.setRefundAmount(toMoney(response.amount));
         refund.setRefundDate(resolveRefundDate(response));
         return paymentRefundRepository.save(refund);
+    }
+
+    private static void applyConfirmedMethod(Payment payment, YooKassaClient.CreatePaymentResponse response) {
+        if (payment.getStatus() == PaymentStatus.COMPLETED && response.paymentMethod != null) {
+            payment.setConfirmedMethod(CheckoutMethod.fromProvider(response.paymentMethod.type));
+        }
     }
 
     private void persistSavedPaymentMethod(Order order, YooKassaClient.CreatePaymentResponse response) {

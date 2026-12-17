@@ -199,7 +199,7 @@ public class NotificationOrchestrator {
         return product + variant;
     }
 
-    private String trackingUrl(String carrier, String trackingNumber) {
+    public String trackingUrl(String carrier, String trackingNumber) {
         if (!StringUtils.hasText(carrier) || !StringUtils.hasText(trackingNumber)) {
             return null;
         }

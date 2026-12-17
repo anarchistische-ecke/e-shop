@@ -9,7 +9,7 @@
       <div class="pane-header">
         <div>
           <h2>Бренды</h2>
-          <p>{{ brandState.items.length }} записей</p>
+          <p>{{ filteredBrands.length }} из {{ brandState.items.length }}</p>
         </div>
         <button class="button button-primary" type="button" @click="startCreateBrand">
           Новый бренд

@@ -23,6 +23,19 @@ public class Payment extends BaseEntity {
     @Column(name = "method", nullable = false)
     private String method;
 
+    // Only the verified provider response can supply the actual method for an offline goal.
+    @Transient
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private CheckoutMethod confirmedMethod;
+
+    public CheckoutMethod getConfirmedMethod() {
+        return confirmedMethod;
+    }
+
+    public void setConfirmedMethod(CheckoutMethod confirmedMethod) {
+        this.confirmedMethod = confirmedMethod;
+    }
+
     @NotNull
     @Column(name = "status", nullable = false)
     @Enumerated(EnumType.STRING)

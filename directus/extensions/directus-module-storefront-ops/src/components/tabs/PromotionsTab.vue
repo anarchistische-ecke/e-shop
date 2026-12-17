@@ -54,6 +54,7 @@
           <div class="list-card-meta">
             <span>{{ promoCode.redemptionCount }} использований</span>
             <span>{{ promoCode.maxRedemptions || 'Без лимита' }}</span>
+            <span v-if="promoCode.activeHoldCount > 0">Зарезервировано: {{ promoCode.activeHoldCount }}</span>
           </div>
         </button>
       </div>
@@ -208,9 +209,16 @@
             </label>
             <label class="ops-field">
               <span>Лимит</span>
-              <input v-model.number="promoCodeForm.maxRedemptions" type="number" min="0" step="1" />
+              <input
+                v-model.number="promoCodeForm.maxRedemptions"
+                type="number"
+                min="0"
+                step="1"
+                aria-describedby="promo-limit-help"
+              />
             </label>
           </div>
+          <p id="promo-limit-help" class="field-help">В лимит входят оплаченные заказы и заказы, ожидающие оплаты.</p>
           <label class="ops-field">
             <span>Описание</span>
             <textarea v-model="promoCodeForm.description" rows="4" />

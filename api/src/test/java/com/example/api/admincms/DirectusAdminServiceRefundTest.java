@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -149,6 +150,44 @@ class DirectusAdminServiceRefundTest {
     }
 
     @Test
+    void exactPaymentReconciliationRunsPaidHooksForTheReturnedOrder() {
+        UUID orderId = UUID.randomUUID();
+        String providerPaymentId = "yk-exact-123";
+        Order paidOrder = new Order(UUID.randomUUID(), "PAID", Money.of(420000, "RUB"));
+        paidOrder.setId(orderId);
+        Payment payment = new Payment(orderId, Money.of(420000, "RUB"), "YOOKASSA", PaymentStatus.COMPLETED);
+        ManagerPaymentLink link = new ManagerPaymentLink();
+        link.setOrderId(orderId);
+        when(paymentService.reconcileYooKassaPayment(providerPaymentId))
+                .thenReturn(new PaymentService.PaymentUpdateResult(payment, true));
+        when(orderService.findById(orderId)).thenReturn(paidOrder);
+        when(managerPaymentLinkRepository.findByOrderId(orderId)).thenReturn(List.of(link));
+
+        service.reconcileYooKassaPayment(providerPaymentId);
+
+        verify(paymentService).reconcileYooKassaPayment(providerPaymentId);
+        verify(paymentService, never()).getPaymentSummary(any());
+        verify(notificationOrchestrator).orderPaid(paidOrder, payment);
+        verify(managerPaymentLinkRepository).save(link);
+        assertThat(link.getStatus()).isEqualTo("PAID");
+        assertThat(link.getPaidAt()).isNotNull();
+        verify(metrikaOutboxService).recordOrderPaid(paidOrder, payment);
+    }
+
+    @Test
+    void exactPaymentReconciliationSkipsPaidHooksWhenPaymentDidNotJustComplete() {
+        String providerPaymentId = "yk-exact-456";
+        Payment payment = new Payment(UUID.randomUUID(), Money.of(420000, "RUB"), "YOOKASSA", PaymentStatus.COMPLETED);
+        when(paymentService.reconcileYooKassaPayment(providerPaymentId))
+                .thenReturn(new PaymentService.PaymentUpdateResult(payment, false));
+
+        service.reconcileYooKassaPayment(providerPaymentId);
+
+        verify(paymentService).reconcileYooKassaPayment(providerPaymentId);
+        verifyNoInteractions(orderService, notificationOrchestrator, managerPaymentLinkRepository, metrikaOutboxService);
+    }
+
+    @Test
     void getOrderReconcilesPendingYooKassaPaymentAndRunsPaidHooks() {
         UUID orderId = UUID.randomUUID();
         UUID customerId = UUID.randomUUID();
@@ -174,7 +213,7 @@ class DirectusAdminServiceRefundTest {
         assertThat(detail.order().getStatus()).isEqualTo("PAID");
         assertThat(((PaymentSummary) detail.order().getPaymentSummary()).status()).isEqualTo(PaymentStatus.COMPLETED);
         verify(notificationOrchestrator).orderPaid(paidOrder, completedPayment);
-        verify(metrikaOutboxService).recordOrderPaid(paidOrder);
+        verify(metrikaOutboxService).recordOrderPaid(paidOrder, completedPayment);
     }
 
     @Test
@@ -222,7 +261,7 @@ class DirectusAdminServiceRefundTest {
         assertThat(summary.receiptRegistration()).isEqualTo("succeeded");
         verify(paymentService).reconcileYooKassaPayment("yookassa-payment-1");
         verify(notificationOrchestrator, never()).orderPaid(any(), any());
-        verify(metrikaOutboxService, never()).recordOrderPaid(any());
+        verify(metrikaOutboxService, never()).recordOrderPaid(any(), any());
     }
 
     private PaymentSummary paymentSummary(PaymentStatus status) {
@@ -235,6 +274,7 @@ class DirectusAdminServiceRefundTest {
                 "yookassa-payment-1",
                 "YOOKASSA",
                 status,
+                "REDIRECT",
                 Money.of(420000, "RUB"),
                 receiptRegistration,
                 null,

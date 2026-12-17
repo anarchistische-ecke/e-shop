@@ -26,20 +26,31 @@ The module remains the embedded Directus back-office shell, but shared concerns 
 
 - `src/storefront-ops-tabs.js` owns tab/domain metadata, master-detail classification, and navigation/loading state shapes.
 - `src/composables/storefrontOpsApi.js` owns Directus and bridge request shaping.
+- `src/composables/useOrders.js` owns list and detail reads, order drafts and order actions.
+- `src/order-filters.js` and `src/components/OrderFilters.vue` handle the calendar, manager options and filter controls.
+- `src/composables/useCatalogue.js` handles product, category and brand reads and ignores superseded responses.
+- `src/composables/useHomeEditor.js` owns the optional legacy homepage and collection editor.
+- `src/composables/usePromotionsAndTax.js` handles offers, promo codes and tax settings.
 - `src/storefront-ops-formatters.js` owns shared formatting, filtering, parameter, money/date, and payload-normalization helpers.
 - `directus/extensions/storefront-ops-preview.js` owns storefront preview URL construction.
 
 Domain shell components live under `src/components/tabs/`. Keep API calls, cache invalidation, dirty-state decisions, and route persistence in the parent module or composables; tab components should receive existing state/forms and callbacks as props.
 
-## Preview
+## Finding orders and catalogue records
 
-Storefront Ops reads `STOREFRONT_OPS_PREVIEW_BASE_URL` from the endpoint access profile and exposes preview buttons for:
+In **Заказы**, enter an order ID, email or order token. Open **Фильтры** to select one or more statuses, a manager, an archive mode (administrators only), or a date range. Either **Найти** or **Применить фильтры** submits the whole form. An order can match any of the selected statuses and must match every other active condition. The list shows applied filters as removable buttons. **Сбросить** clears search and filters even when the list is empty. If a request fails, the last successful results and applied filters stay together.
 
-- home page content
-- product storefront pages
-- category storefront pages
+The manager choices come from the orders visible to the current role. **Мои заказы** matches the signed-in operator. **Не назначен** matches orders without any manager identity. Dates use the browser’s local calendar through the end of the selected day. **7 дней** includes today. **Этот месяц** runs from the first of the month through today.
 
-Preview URLs open the canonical storefront route with `cmsPreview=1`. The storefront must honor that flag and call authenticated `/content/preview/*` APIs for draft-specific rendering; otherwise the link still opens the live route for layout verification.
+In **Товары** and **Категории**, search runs against the full catalogue. Each page holds up to 120 matches. Changing the search returns to page one. Search and paging keep the open editor intact. Refreshing an edited record requires confirming that its unsaved changes can be discarded.
+
+Deploy the API and module together, with the API first if releases are staggered. The workspace list endpoints accept `q`, `offset` and `limit` and return the matching `total` before pagination. Order queries use comma-separated status codes, `__mine__`, `__unassigned__` or a manager identity prefixed with `id:`, `email:` or `subject:`. Existing unprefixed manager searches use substring matching.
+
+## Storefront links and draft preview
+
+Storefront Ops reads `STOREFRONT_OPS_PREVIEW_BASE_URL` from the endpoint access profile. In Products and Categories, **Открыть на витрине** opens the canonical public page in a new tab. That page renders published overlays. The optional legacy Home panel also opens its canonical storefront page. These links retain the `cmsPreview=1` query marker.
+
+Native Directus Live Preview establishes an authenticated session for pages, campaigns, and banners. The signed session and its item-level access check control access to those drafts.
 
 ## Cache Invalidation
 

@@ -106,6 +106,14 @@ public class CartService {
         return cart;
     }
 
+    public Cart getCartForCheckout(UUID cartId) {
+        return requireCart(cartId);
+    }
+
+    public CartPricingSummary calculateCheckoutPricing(Cart cart) {
+        return pricingService.calculateCartPricing(cart);
+    }
+
     public void removeItem(UUID cartId, UUID itemId) {
         Cart cart = requireCart(cartId);
         CartItem item = cart.getItems().stream()

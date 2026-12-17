@@ -67,6 +67,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -78,6 +79,7 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -300,15 +302,21 @@ public class DirectusAdminService {
                                             String query,
                                             String archived,
                                             DirectusBridgeSecurity.DirectusBridgePrincipal principal) {
-        String normalizedStatus = normalize(status);
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new IllegalArgumentException("Начало периода позже его окончания.");
+        }
+        Set<String> statuses = Arrays.stream(Objects.toString(status, "").split(","))
+                .filter(StringUtils::hasText)
+                .map(this::filterStatus)
+                .collect(Collectors.toSet());
         String normalizedManager = normalize(manager);
         String normalizedQuery = normalize(query);
         String archiveMode = resolveArchiveMode(archived, principal);
         List<DirectusAdminModels.OrderSummary> items = orderRepository.findAllByOrderByOrderDateDesc().stream()
                 .filter(order -> canReadOrder(order, principal))
                 .filter(order -> archiveModeMatches(order, archiveMode))
-                .filter(order -> !StringUtils.hasText(normalizedStatus) || statusMatches(order.getStatus(), normalizedStatus))
-                .filter(order -> !StringUtils.hasText(normalizedManager) || matchesManager(order, normalizedManager))
+                .filter(order -> statuses.isEmpty() || statuses.contains(normalizeStatusAlias(order.getStatus())))
+                .filter(order -> !StringUtils.hasText(normalizedManager) || matchesOrderManager(order, normalizedManager, principal))
                 .filter(order -> from == null || (order.getOrderDate() != null && !order.getOrderDate().isBefore(from)))
                 .filter(order -> to == null || (order.getOrderDate() != null && !order.getOrderDate().isAfter(to)))
                 .filter(order -> !StringUtils.hasText(normalizedQuery)
@@ -339,16 +347,23 @@ public class DirectusAdminService {
                 || !StringUtils.hasText(summary.providerPaymentId())) {
             return;
         }
+        reconcileYooKassaPayment(summary.providerPaymentId());
+    }
+
+    public void reconcileYooKassaPayment(String providerPaymentId) {
+        if (paymentService == null || !StringUtils.hasText(providerPaymentId)) {
+            return;
+        }
         PaymentService.PaymentUpdateResult result =
-                paymentService.reconcileYooKassaPayment(summary.providerPaymentId());
+                paymentService.reconcileYooKassaPayment(providerPaymentId);
         if (result != null && result.completedNow()) {
-            Order paidOrder = orderService.findById(order.getId());
+            Order paidOrder = orderService.findById(result.payment().getOrderId());
             if (notificationOrchestrator != null) {
                 notificationOrchestrator.orderPaid(paidOrder, result.payment());
             }
             markManagerPaymentLinkPaid(paidOrder.getId());
             if (metrikaOutboxService != null) {
-                metrikaOutboxService.recordOrderPaid(paidOrder);
+                metrikaOutboxService.recordOrderPaid(paidOrder, result.payment());
             }
         }
     }
@@ -369,17 +384,18 @@ public class DirectusAdminService {
             throw new IllegalArgumentException("Unsupported order status: " + status);
         }
         requireCanUpdateOrder(before, nextStatus, principal);
+        String previousStatus = before.getStatus();
         Order updated = orderService.updateOrderStatus(orderId, nextStatus);
         OrderStatusHistory event = new OrderStatusHistory();
         event.setOrderId(orderId);
-        event.setPreviousStatus(before.getStatus());
+        event.setPreviousStatus(previousStatus);
         event.setNextStatus(updated.getStatus());
         event.setActor(principal.actor());
         event.setActorRole(principal.primaryRole());
         event.setNote(normalize(note));
         orderStatusHistoryRepository.save(event);
         if (notificationOrchestrator != null) {
-            notificationOrchestrator.orderStatusChanged(updated, before.getStatus());
+            notificationOrchestrator.orderStatusChanged(updated, previousStatus);
         }
         recordStatusConversion(updated);
         return toOrderDetail(updated);
@@ -858,10 +874,29 @@ public class DirectusAdminService {
         return "COMPLETED".equals(normalized) ? "RECEIVED" : normalized;
     }
 
-    private boolean statusMatches(String actual, String requested) {
-        String normalizedActual = normalizeStatusAlias(actual);
-        String normalizedRequested = normalizeStatusAlias(requested);
-        return StringUtils.hasText(normalizedRequested) && normalizedActual.equals(normalizedRequested);
+    private String filterStatus(String value) {
+        return switch (normalizeStatusAlias(value)) {
+            case "ОЖИДАЕТ ОПЛАТЫ" -> "PENDING";
+            case "ОПЛАЧЕН" -> "PAID";
+            case "В ОБРАБОТКЕ" -> "PROCESSING";
+            case "ГОТОВ К ВЫДАЧЕ" -> "READY_FOR_PICKUP";
+            case "ОТГРУЖЕН" -> "SHIPPED";
+            case "ДОСТАВЛЕН" -> "DELIVERED";
+            case "ПОЛУЧЕН" -> "RECEIVED";
+            case "ОТМЕНЕН", "ОТМЕНЁН" -> "CANCELLED";
+            case "ВОЗВРАЩЕН", "ВОЗВРАЩЁН" -> "REFUNDED";
+            default -> normalizeStatusAlias(value);
+        };
+    }
+
+    private boolean matchesOrderManager(Order order, String value,
+                                        DirectusBridgeSecurity.DirectusBridgePrincipal principal) {
+        if ("__unassigned__".equals(value) || "Не назначен".equalsIgnoreCase(value)) return !isAssigned(order);
+        if ("__mine__".equals(value)) return isAssignedToPrincipal(order, principal);
+        if (value.startsWith("id:")) return equalsIgnoreCase(order.getManagerDirectusUserId(), value.substring(3));
+        if (value.startsWith("email:")) return equalsIgnoreCase(order.getManagerEmail(), value.substring(6));
+        if (value.startsWith("subject:")) return equalsIgnoreCase(order.getManagerSubject(), value.substring(8));
+        return matchesManager(order, value);
     }
 
     public ImportDryRunResponse dryRunImport(MultipartFile file, ImportMapping mapping, DirectusBridgeSecurity.DirectusBridgePrincipal principal) {
@@ -1042,22 +1077,41 @@ public class DirectusAdminService {
         promotionRepository.deleteById(id);
     }
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<PromoCodeView> listPromoCodes() {
-        return promoCodeRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
-                .map(this::toPromoCodeView)
+        List<PromoCode> promoCodes = promoCodeRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+        Map<UUID, Long> activeHoldCounts = promoCodeRepository.countActiveHoldsByPromoCode().stream()
+                .collect(Collectors.toMap(PromoCodeRepository.ActiveHoldCount::getPromoCodeId,
+                        PromoCodeRepository.ActiveHoldCount::getActiveHoldCount));
+        return promoCodes.stream()
+                .map(promoCode -> toPromoCodeView(promoCode, activeHoldCounts.getOrDefault(promoCode.getId(), 0L)))
                 .toList();
     }
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PromoCodeView getPromoCode(UUID id) {
         return promoCodeRepository.findById(id)
-                .map(this::toPromoCodeView)
+                .map(promoCode -> toPromoCodeView(promoCode, promoCodeRepository.countActiveHolds(id)))
                 .orElseThrow(() -> new IllegalArgumentException("Promo code not found: " + id));
     }
 
     public PromoCodeView savePromoCode(UUID id, PromoCodeRequest request) {
+        if (id != null && promoCodeRepository.lockForAdmin(id) == null) {
+            throw new IllegalArgumentException("Promo code not found: " + id);
+        }
         PromoCode promoCode = id != null
                 ? promoCodeRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("Promo code not found: " + id))
                 : new PromoCode();
+        Integer requestedCap = request.maxRedemptions() != null && request.maxRedemptions() > 0
+                ? request.maxRedemptions() : null;
+        long activeHoldCount = id == null ? 0L : promoCodeRepository.countActiveHolds(id);
+        if (id != null && requestedCap != null && !requestedCap.equals(promoCode.getMaxRedemptions())) {
+            long committedUses = promoCode.getRedemptionCount() + activeHoldCount;
+            if (requestedCap < committedUses) {
+                throw new IllegalStateException("Лимит не может быть меньше числа использований с учётом ожидающих оплаты заказов: "
+                        + committedUses);
+            }
+        }
         promoCode.setCode(requireText(request.code(), "code").trim().toUpperCase(Locale.ROOT));
         promoCode.setStatus(defaultText(request.status(), "ACTIVE").toUpperCase(Locale.ROOT));
         promoCode.setDiscountPercent(request.discountPercent());
@@ -1065,12 +1119,18 @@ public class DirectusAdminService {
         promoCode.setThresholdAmount(nonNegative(request.thresholdAmount()));
         promoCode.setStartsAt(request.startsAt());
         promoCode.setEndsAt(request.endsAt());
-        promoCode.setMaxRedemptions(request.maxRedemptions() != null && request.maxRedemptions() > 0 ? request.maxRedemptions() : null);
+        promoCode.setMaxRedemptions(requestedCap);
         promoCode.setDescription(normalize(request.description()));
-        return toPromoCodeView(promoCodeRepository.save(promoCode));
+        return toPromoCodeView(promoCodeRepository.save(promoCode), activeHoldCount);
     }
 
     public void deletePromoCode(UUID id) {
+        if (promoCodeRepository.lockForAdmin(id) == null) {
+            return;
+        }
+        if (promoCodeRepository.countActiveHolds(id) > 0) {
+            throw new IllegalStateException("Промокод используется в заказах, ожидающих оплаты.");
+        }
         promoCodeRepository.deleteById(id);
     }
 
@@ -1081,13 +1141,13 @@ public class DirectusAdminService {
         if (!isActiveNow(promoCode.getStatus(), promoCode.getStartsAt(), promoCode.getEndsAt())) {
             throw new IllegalStateException("Promo code is not active");
         }
-        if (promoCode.getMaxRedemptions() != null && promoCode.getRedemptionCount() >= promoCode.getMaxRedemptions()) {
+        if (promoCode.getMaxRedemptions() != null && promoCodeRepository.isRedemptionLimitReached(promoCode.getId())) {
             throw new IllegalStateException("Promo code redemption limit reached");
         }
         if (promoCode.getThresholdAmount() != null && subtotalAmount < promoCode.getThresholdAmount()) {
             throw new IllegalStateException("Cart total is below promo code threshold");
         }
-        return toPromoCodeView(promoCode);
+        return toPromoCodeView(promoCode, promoCodeRepository.countActiveHolds(promoCode.getId()));
     }
 
     public List<TaxConfigurationView> listTaxConfigurations() {
@@ -1106,19 +1166,22 @@ public class DirectusAdminService {
         TaxConfiguration config = id != null
                 ? taxConfigurationRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("Tax configuration not found: " + id))
                 : new TaxConfiguration();
-        config.setName(requireText(request.name(), "name"));
-        config.setStatus(defaultText(request.status(), "ACTIVE").toUpperCase(Locale.ROOT));
-        config.setTaxSystemCode(request.taxSystemCode());
-        config.setVatCode(request.vatCode());
-        config.setVatRatePercent(request.vatRatePercent());
+        String name = requireText(request.name(), "name");
         if (request.active()) {
             taxConfigurationRepository.findAll().forEach(existing -> {
-                if (!existing.getId().equals(config.getId())) {
+                if (existing.isActive() && !existing.getId().equals(config.getId())) {
                     existing.setActive(false);
                     taxConfigurationRepository.save(existing);
                 }
             });
+            // Release the single-active index entry before queuing the new activation.
+            taxConfigurationRepository.flush();
         }
+        config.setName(name);
+        config.setStatus(defaultText(request.status(), "ACTIVE").toUpperCase(Locale.ROOT));
+        config.setTaxSystemCode(request.taxSystemCode());
+        config.setVatCode(request.vatCode());
+        config.setVatRatePercent(request.vatRatePercent());
         config.setActive(request.active());
         return toTaxConfigurationView(taxConfigurationRepository.save(config));
     }
@@ -1686,7 +1749,7 @@ public class DirectusAdminService {
         );
     }
 
-    private PromoCodeView toPromoCodeView(PromoCode promoCode) {
+    private PromoCodeView toPromoCodeView(PromoCode promoCode, long activeHoldCount) {
         return new PromoCodeView(
                 promoCode.getId(),
                 promoCode.getCode(),
@@ -1699,7 +1762,8 @@ public class DirectusAdminService {
                 promoCode.getMaxRedemptions(),
                 promoCode.getRedemptionCount(),
                 promoCode.getDescription(),
-                isActiveNow(promoCode.getStatus(), promoCode.getStartsAt(), promoCode.getEndsAt())
+                isActiveNow(promoCode.getStatus(), promoCode.getStartsAt(), promoCode.getEndsAt()),
+                activeHoldCount
         );
     }
 

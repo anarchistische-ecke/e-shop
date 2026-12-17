@@ -10,6 +10,9 @@ import com.example.customer.domain.Customer;
 import com.example.customer.service.CustomerService;
 import com.example.order.domain.Order;
 import com.example.order.service.OrderService;
+import com.example.order.service.PromoCodeLimitReachedException;
+import com.example.shipment.repository.ShipmentRepository;
+import com.example.payment.domain.CheckoutMethod;
 import com.example.payment.domain.Payment;
 import com.example.payment.service.PaymentService;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -53,6 +56,7 @@ import java.util.regex.Pattern;
 public class OrderController {
     private static final Pattern EMAIL_LIKE_VALUE = Pattern.compile("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", Pattern.CASE_INSENSITIVE);
     private static final Pattern PHONE_LIKE_VALUE = Pattern.compile("(?:\\+?\\d[\\s().-]*){8,}");
+    private static final Pattern YANDEX_ANALYTICS_ID = Pattern.compile("[0-9]{1,20}");
 
     private final OrderService orderService;
     private final CustomerService customerService;
@@ -63,6 +67,12 @@ public class OrderController {
     private final MagicLinkService magicLinkService;
     private final MetrikaOutboxService metrikaOutboxService;
     private final ObjectMapper objectMapper;
+    private ShipmentRepository shipmentRepository;
+
+    @Autowired
+    void setShipmentRepository(ShipmentRepository shipmentRepository) {
+        this.shipmentRepository = shipmentRepository;
+    }
 
     @Value("${app.public-base-url:}")
     private String publicBaseUrl;
@@ -120,6 +130,7 @@ public class OrderController {
     public ResponseEntity<OrderCheckoutResponse> checkout(@Valid @RequestBody CheckoutRequest request,
                                                           @AuthenticationPrincipal Jwt jwt,
                                                           @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        validateMethod(request.paymentMethod, request.confirmationMode);
         Customer customer = resolveCheckoutCustomer(request, jwt);
         UUID customerId = customer.getId();
         boolean savePaymentMethod = jwt != null && Boolean.TRUE.equals(request.savePaymentMethod());
@@ -151,7 +162,7 @@ public class OrderController {
                     "order-" + existingOrder.getId(),
                     savePaymentMethod,
                     customerId.toString(),
-                    resolvePaymentConfirmationMode(request.confirmationMode)
+                    resolvePaymentConfirmationMode(request.confirmationMode), request.paymentMethod
             );
             notifyPaymentCompletedIfNeeded(existingOrder.getStatus(), existingPayment);
             return ResponseEntity.ok(new OrderCheckoutResponse(
@@ -187,7 +198,7 @@ public class OrderController {
                     "order-" + order.getId(),
                     savePaymentMethod,
                     customerId.toString(),
-                    resolvePaymentConfirmationMode(request.confirmationMode)
+                    resolvePaymentConfirmationMode(request.confirmationMode), request.paymentMethod
             );
             notifyPaymentCompletedIfNeeded("PENDING", payment);
             emailService.sendOrderCreatedEmail(order, request.receiptEmail, buildOrderUrl(request.orderPageUrl, order));
@@ -209,6 +220,15 @@ public class OrderController {
     public ResponseEntity<ApiError> handleCheckoutCartChanged() {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(
                 "CHECKOUT_CART_CHANGED", "Проверьте состав корзины перед оплатой.", false, List.of()
+        ));
+    }
+
+    @ExceptionHandler(PromoCodeLimitReachedException.class)
+    public ResponseEntity<ApiError> handlePromoCodeLimitReached() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(
+                "CHECKOUT_PROMO_LIMIT_REACHED",
+                "Лимит промокода исчерпан. Откройте корзину, чтобы удалить промокод и проверить сумму заказа.",
+                false, List.of()
         ));
     }
 
@@ -257,8 +277,8 @@ public class OrderController {
             boolean alreadySent = directusAdminService.isManagerPaymentLinkSent(existingOrder.getId());
             boolean emailSent = alreadySent;
             if (shouldSend && !alreadySent) {
-                emailService.sendOrderCreatedEmail(existingOrder, request.receiptEmail, buildOrderUrl(request.orderPageUrl, existingOrder));
-                emailSent = true;
+                emailSent = emailService.sendOrderCreatedEmail(existingOrder, request.receiptEmail,
+                        buildOrderUrl(request.orderPageUrl, existingOrder));
             }
             directusAdminService.recordManagerPaymentLink(existingOrder, managerSubject, jwt.getClaimAsString("email"), emailSent);
             return ResponseEntity.ok(toOrderLinkResponse(existingOrder, request.orderPageUrl, emailSent));
@@ -280,10 +300,9 @@ public class OrderController {
             orderBound = true;
             recordOrderCreated(order);
             directusAdminService.recordManagerPaymentLink(order, managerSubject, jwt.getClaimAsString("email"), false);
-            boolean emailSent = false;
-            if (shouldSend) {
-                emailService.sendOrderCreatedEmail(order, request.receiptEmail, buildOrderUrl(request.orderPageUrl, order));
-                emailSent = true;
+            boolean emailSent = shouldSend && emailService.sendOrderCreatedEmail(order, request.receiptEmail,
+                    buildOrderUrl(request.orderPageUrl, order));
+            if (emailSent) {
                 directusAdminService.recordManagerPaymentLink(order, managerSubject, jwt.getClaimAsString("email"), true);
             }
             return ResponseEntity.status(HttpStatus.CREATED)
@@ -310,7 +329,11 @@ public class OrderController {
     @GetMapping("/me")
     public ResponseEntity<List<Order>> getMyOrders(@AuthenticationPrincipal Jwt jwt) {
         Customer customer = resolveCustomer(jwt);
-        return ResponseEntity.ok(attachPaymentSummaries(orderService.getOrdersByCustomerId(customer.getId())));
+        List<Order> orders = attachPaymentSummaries(orderService.getOrdersByCustomerId(customer.getId()));
+        if (orders != null) {
+            orders.forEach(this::attachShipping);
+        }
+        return ResponseEntity.ok(orders);
     }
 
     @GetMapping
@@ -327,6 +350,7 @@ public class OrderController {
     @GetMapping("/public/{token}")
     public ResponseEntity<Order> getOrderByToken(@PathVariable String token) {
         Order order = orderService.findByPublicToken(token);
+        attachShipping(order);
         return ResponseEntity.ok(attachPaymentSummary(order));
     }
 
@@ -334,6 +358,7 @@ public class OrderController {
     public ResponseEntity<PaymentResponse> payByToken(@PathVariable String token,
                                                       @Valid @RequestBody PublicPayRequest request) {
         Order order = orderService.findByPublicToken(token);
+        validateMethod(request.paymentMethod, request.confirmationMode);
         OrderService.AnalyticsAttribution attribution = toOrderAnalyticsAttribution(request.analyticsAttribution);
         if (attribution != null) {
             order = orderService.updateAnalyticsAttribution(order.getId(), attribution);
@@ -349,7 +374,7 @@ public class OrderController {
                 "order-" + order.getId(),
                 false,
                 null,
-                resolvePaymentConfirmationMode(request.confirmationMode)
+                resolvePaymentConfirmationMode(request.confirmationMode), request.paymentMethod
         );
         notifyPaymentCompletedIfNeeded(order.getStatus(), payment);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -364,8 +389,9 @@ public class OrderController {
         if (result.completedNow()) {
             notificationOrchestrator.orderPaid(updated, result.payment());
             directusAdminService.markManagerPaymentLinkPaid(updated.getId());
-            recordOrderPaid(updated);
+            recordOrderPaid(updated, result.payment());
         }
+        attachShipping(updated);
         return ResponseEntity.ok(attachPaymentSummary(updated));
     }
 
@@ -495,9 +521,9 @@ public class OrderController {
         }
         Map<String, String> utm = request.utm == null ? Map.of() : request.utm;
         return new OrderService.AnalyticsAttribution(
-                safeAnalyticsValue(request.metrikaClientId),
+                safeYandexAnalyticsId(request.metrikaClientId),
                 safeAnalyticsValue(request.metrikaUserId),
-                safeAnalyticsValue(request.yclid),
+                safeYandexAnalyticsId(request.yclid),
                 safeAnalyticsValue(utm.get("utm_source")),
                 safeAnalyticsValue(utm.get("utm_medium")),
                 safeAnalyticsValue(utm.get("utm_campaign")),
@@ -524,12 +550,17 @@ public class OrderController {
         return normalized;
     }
 
+    private String safeYandexAnalyticsId(String value) {
+        String normalized = normalizeValue(value);
+        return YANDEX_ANALYTICS_ID.matcher(normalized).matches() ? normalized : "";
+    }
+
     private String serializeAnalyticsAttribution(AnalyticsAttributionRequest request) {
         Map<String, String> utm = request.utm == null ? Map.of() : request.utm;
         Map<String, Object> safePayload = new LinkedHashMap<>();
-        safePayload.put("metrikaClientId", safeAnalyticsValue(request.metrikaClientId));
+        safePayload.put("metrikaClientId", safeYandexAnalyticsId(request.metrikaClientId));
         safePayload.put("metrikaUserId", safeAnalyticsValue(request.metrikaUserId));
-        safePayload.put("yclid", safeAnalyticsValue(request.yclid));
+        safePayload.put("yclid", safeYandexAnalyticsId(request.yclid));
         safePayload.put("utm", Map.of(
                 "utm_source", safeAnalyticsValue(utm.get("utm_source")),
                 "utm_medium", safeAnalyticsValue(utm.get("utm_medium")),
@@ -559,9 +590,9 @@ public class OrderController {
         }
     }
 
-    private void recordOrderPaid(Order order) {
+    private void recordOrderPaid(Order order, Payment payment) {
         if (metrikaOutboxService != null) {
-            metrikaOutboxService.recordOrderPaid(order);
+            metrikaOutboxService.recordOrderPaid(order, payment);
         }
     }
 
@@ -580,7 +611,9 @@ public class OrderController {
             @NotNull UUID cartId,
             @Email @NotBlank String receiptEmail,
             @NotBlank String customerName,
-            @NotBlank String phone,
+            @NotBlank @jakarta.validation.constraints.Pattern(
+                    regexp = "\\+(?:7[0-9]{10}|[1-689][0-9]{7,14})",
+                    message = "Проверьте номер телефона, например +7 900 123-45-67.") String phone,
             @NotBlank String homeAddress,
             String returnUrl,
             String orderPageUrl,
@@ -588,14 +621,28 @@ public class OrderController {
             Boolean savePaymentMethod,
             AnalyticsAttributionRequest analyticsAttribution,
             String accountRedirectUrl,
-            AddressPartsRequest addressParts,
-            String idempotencyKey
-    ) {}
+            @Valid AddressPartsRequest addressParts,
+            String idempotencyKey,
+            CheckoutMethod paymentMethod
+    ) {
+        public CheckoutRequest {
+            if (phone != null) {
+                String compact = phone.replaceAll("[\\s\\u00a0()\\-]", "");
+                if (compact.matches("[0-9]{10}")) {
+                    phone = "+7" + compact;
+                } else if (compact.matches("[78][0-9]{10}")) {
+                    phone = "+7" + compact.substring(1);
+                } else {
+                    phone = compact;
+                }
+            }
+        }
+    }
 
     public record AddressPartsRequest(
-            String postalCode,
-            String city,
-            String street,
+            @jakarta.validation.constraints.Pattern(regexp = "(?:[0-9]{6})?", message = "Индекс должен содержать 6 цифр.") String postalCode,
+            @NotBlank(message = "Укажите город.") String city,
+            @NotBlank(message = "Укажите адрес или пункт выдачи.") String street,
             String address2
     ) {}
 
@@ -623,6 +670,7 @@ public class OrderController {
             @Email @NotBlank String receiptEmail,
             String returnUrl,
             String confirmationMode,
+            CheckoutMethod paymentMethod,
             AnalyticsAttributionRequest analyticsAttribution
     ) {}
 
@@ -670,6 +718,7 @@ public class OrderController {
         joiner.add(normalizeValue(request.orderPageUrl));
         joiner.add(normalizeValue(request.accountRedirectUrl));
         joiner.add(normalizeValue(resolvePaymentConfirmationMode(request.confirmationMode)));
+        if (request.paymentMethod != null) joiner.add(request.paymentMethod.name());
         joiner.add(Boolean.TRUE.equals(request.savePaymentMethod) ? "1" : "0");
         joiner.add(normalizeValue(request.customerName));
         joiner.add(normalizeValue(request.phone));
@@ -747,6 +796,12 @@ public class OrderController {
         return "EMBEDDED".equalsIgnoreCase(candidate) ? "EMBEDDED" : "REDIRECT";
     }
 
+    private void validateMethod(CheckoutMethod method, String mode) {
+        if (method != null && !"REDIRECT".equals(resolvePaymentConfirmationMode(mode))) {
+            throw new IllegalArgumentException("Payment method requires redirect");
+        }
+    }
+
     private PaymentResponse toPaymentResponse(Payment payment) {
         if (payment == null) {
             return null;
@@ -776,6 +831,17 @@ public class OrderController {
         return orders;
     }
 
+    private void attachShipping(Order order) {
+        if (order == null || order.getShipmentId() == null || order.getId() == null) {
+            return;
+        }
+        shipmentRepository.findById(order.getShipmentId())
+                .filter(shipment -> order.getId().equals(shipment.getOrderId()))
+                .ifPresent(shipment -> order.setShipping(new Order.ShippingSummary(
+                        shipment.getCarrier(), shipment.getTrackingNumber(),
+                        notificationOrchestrator.trackingUrl(shipment.getCarrier(), shipment.getTrackingNumber()))));
+    }
+
     private Order attachPaymentSummary(Order order) {
         if (order != null && order.getId() != null) {
             order.setPaymentSummary(paymentService.getPaymentSummary(order.getId()));
@@ -793,7 +859,7 @@ public class OrderController {
         Order updated = orderService.findById(payment.getOrderId());
         notificationOrchestrator.orderPaid(updated, payment);
         directusAdminService.markManagerPaymentLinkPaid(updated.getId());
-        recordOrderPaid(updated);
+        recordOrderPaid(updated, payment);
     }
 
     private String applyTokenTemplate(String value, Order order) {

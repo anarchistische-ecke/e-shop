@@ -1,5 +1,7 @@
 package com.example.api.catalog;
 
+import com.example.api.catalog.CatalogueShopAttributes.BedSize;
+import com.example.api.catalog.CatalogueShopAttributes.Fabric;
 import com.example.catalog.domain.Category;
 import com.example.catalog.domain.Product;
 import com.example.catalog.domain.ProductImage;
@@ -28,6 +30,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 @RestController
 @RequestMapping("/catalogue/listing")
@@ -35,16 +39,21 @@ public class CatalogueListingController {
 
     private static final int DEFAULT_SIZE = 12;
     private static final int MAX_SIZE = 24;
+    private static final List<String> DEPARTMENT_ORDER = List.of("bedding", "towels", "blankets", "rugs",
+            "pillow", "covers", "kazanova kids", "carpets");
 
     private final CatalogService catalogService;
     private final CatalogueResponseFactory responseFactory;
+    private final CatalogueLeadPhotoProperties leadPhotos;
 
     public CatalogueListingController(
             CatalogService catalogService,
-            CatalogueResponseFactory responseFactory
+            CatalogueResponseFactory responseFactory,
+            CatalogueLeadPhotoProperties leadPhotos
     ) {
         this.catalogService = catalogService;
         this.responseFactory = responseFactory;
+        this.leadPhotos = leadPhotos;
     }
 
     @GetMapping
@@ -53,6 +62,8 @@ public class CatalogueListingController {
             @RequestParam(required = false) String scope,
             @RequestParam(required = false, name = "q") String query,
             @RequestParam(required = false) String brand,
+            @RequestParam(required = false) String bedSize,
+            @RequestParam(required = false) String fabric,
             @RequestParam(required = false) Long minPriceMinor,
             @RequestParam(required = false) Long maxPriceMinor,
             @RequestParam(defaultValue = "false") boolean inStock,
@@ -65,18 +76,20 @@ public class CatalogueListingController {
         int safeSize = Math.max(1, Math.min(size, MAX_SIZE));
         String effectiveCategory = firstText(category, scope);
         String normalizedQuery = normalize(query);
+        String searchQuery = normalizedQuery.replaceAll("(?U)\\b(?:казанова|казанов)\\b", "kazanov");
 
         List<Product> categoryProducts = catalogService.getProducts(effectiveCategory, null).stream()
                 .filter(Product::isIsActive)
                 .toList();
         Map<UUID, ProductImage> primaryImages = catalogService.getPrimaryProductImages(
-                categoryProducts.stream().map(Product::getId).toList()
+                categoryProducts.stream().map(Product::getId).toList(), leadPhotos.getLeadPhotos()
         );
+        var variantMapper = responseFactory.catalogueVariantMapper();
         List<Candidate> categoryCandidates = categoryProducts.stream()
-                .map(product -> toCandidate(product, primaryImages.get(product.getId())))
+                .map(product -> toCandidate(product, primaryImages.get(product.getId()), variantMapper))
                 .toList();
 
-        SearchResult searchResult = applySearch(categoryCandidates, normalizedQuery);
+        SearchResult searchResult = applySearch(categoryCandidates, searchQuery);
         List<Candidate> facetCandidates = searchResult.candidates();
         Facets facets = buildFacets(facetCandidates, effectiveCategory);
 
@@ -90,21 +103,37 @@ public class CatalogueListingController {
         final long minBound = lowerBound;
         final long maxBound = upperBound;
 
+        BedSize querySize = StringUtils.hasText(bedSize) ? null : CatalogueShopAttributes.bedSizeInText(searchQuery);
+        String sizeKey = firstText(bedSize, querySize != null ? querySize.key : null);
+        Fabric queryFabric = StringUtils.hasText(fabric) ? null : CatalogueShopAttributes.fabricInQuery(searchQuery);
+        String fabricKey = firstText(fabric, queryFabric != null ? queryFabric.key : null);
+        boolean priceFilter = minPriceMinor != null || maxPriceMinor != null;
+        boolean variantFilters = inStock || sale || minPriceMinor != null || maxPriceMinor != null || sizeKey != null;
+        Predicate<VariantChoice> matches = choice -> (sizeKey == null || (choice.size() != null && choice.size().key.equals(sizeKey)))
+                && (!(inStock || sizeKey != null) || choice.stock() > 0)
+                && (!sale || choice.response().isOnSale())
+                && (!priceFilter || (choice.priceMinor() != Long.MAX_VALUE
+                        && choice.priceMinor() >= minBound && choice.priceMinor() <= maxBound));
+
         List<Candidate> filtered = facetCandidates.stream()
                 .filter(candidate -> !StringUtils.hasText(brand)
                         || Objects.equals(normalize(candidate.brandSlug()), normalize(brand)))
-                .filter(candidate -> candidate.priceMinor() >= minBound && candidate.priceMinor() <= maxBound)
-                .filter(candidate -> !inStock || candidate.stock() > 0)
-                .filter(candidate -> !sale || candidate.onSale())
-                .sorted(candidateComparator(sort, normalizedQuery))
+                .filter(candidate -> fabricKey == null
+                        || candidate.fabrics().stream().anyMatch(value -> value.key.equals(fabricKey)))
+                .map(candidate -> variantFilters ? candidate.withChoices(candidate.choices().stream().filter(matches).toList()) : candidate)
+                .filter(candidate -> !variantFilters || !candidate.choices().isEmpty())
+                .sorted(candidateComparator(sort, searchQuery))
                 .toList();
+        if ("bestMatch".equals(sort) && searchQuery.isBlank()) {
+            filtered = browseOrder(filtered);
+        }
 
         int totalItems = filtered.size();
         int totalPages = totalItems == 0 ? 0 : (int) Math.ceil(totalItems / (double) safeSize);
-        int fromIndex = Math.min(totalItems, safePage * safeSize);
+        int fromIndex = (int) Math.min(totalItems, (long) safePage * safeSize);
         int toIndex = Math.min(totalItems, fromIndex + safeSize);
         List<ProductCard> items = filtered.subList(fromIndex, toIndex).stream()
-                .map(this::toProductCard)
+                .map(candidate -> toProductCard(candidate, sizeKey != null || priceFilter || sale))
                 .toList();
 
         return ResponseEntity.ok()
@@ -121,51 +150,24 @@ public class CatalogueListingController {
                 ));
     }
 
-    private Candidate toCandidate(Product product, ProductImage primaryImage) {
-        ProductVariant primaryVariant = primaryVariant(product);
-        CatalogController.VariantResponse variant = primaryVariant != null
-                ? responseFactory.toVariantResponse(primaryVariant)
-                : null;
-        long priceMinor = variant != null && variant.getPrice() != null
-                ? variant.getPrice().getAmount()
-                : Long.MAX_VALUE;
-        int stock = product.getVariants() == null
-                ? 0
-                : product.getVariants().stream()
-                        .filter(Objects::nonNull)
-                        .mapToInt(ProductVariant::getStockQuantity)
-                        .sum();
-
-        return new Candidate(
-                product,
-                primaryVariant,
-                variant,
-                primaryImage,
-                priceMinor,
-                stock,
-                variant != null && variant.isOnSale(),
-                product.getBrand() != null ? product.getBrand().getSlug() : null,
-                product.getBrand() != null ? product.getBrand().getName() : null,
-                searchText(product),
-                0
-        );
-    }
-
-    private ProductVariant primaryVariant(Product product) {
-        if (product == null || product.getVariants() == null || product.getVariants().isEmpty()) {
-            return null;
-        }
-        Comparator<ProductVariant> comparator = Comparator
-                .comparing((ProductVariant variant) -> variant.getStockQuantity() <= 0)
-                .thenComparing(variant -> Optional.ofNullable(variant.getSortOrder()).orElse(Integer.MAX_VALUE))
-                .thenComparing(variant -> variant.getPrice() != null
-                        ? variant.getPrice().getAmount()
-                        : Long.MAX_VALUE)
-                .thenComparing(variant -> Optional.ofNullable(variant.getName()).orElse(""));
-        return product.getVariants().stream()
+    private Candidate toCandidate(Product product, ProductImage primaryImage,
+                                  Function<ProductVariant, CatalogController.VariantResponse> variantMapper) {
+        List<VariantChoice> choices = product.getVariants() == null ? List.of() : product.getVariants().stream()
                 .filter(Objects::nonNull)
-                .min(comparator)
-                .orElse(null);
+                .map(variant -> {
+                    BedSize size = CatalogueShopAttributes.bedSize(variant);
+                    CatalogController.VariantResponse display = variantMapper.apply(variant);
+                    if (size != null && !StringUtils.hasText(display.getSizeLabel())) {
+                        display.setSizeLabel(size.label);
+                    }
+                    return new VariantChoice(display, size);
+                })
+                .sorted(Comparator.comparing((VariantChoice choice) -> choice.stock() <= 0)
+                        .thenComparingLong(VariantChoice::priceMinor)
+                        .thenComparing(choice -> choice.response().getName(), Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                .toList();
+
+        return new Candidate(product, primaryImage, choices, CatalogueShopAttributes.fabrics(product), searchText(product), 0);
     }
 
     private SearchResult applySearch(List<Candidate> candidates, String normalizedQuery) {
@@ -192,7 +194,11 @@ public class CatalogueListingController {
 
     private List<Candidate> rankedMatches(List<Candidate> candidates, String query) {
         return candidates.stream()
-                .map(candidate -> candidate.withSearchScore(score(candidate.searchText(), query)))
+                .map(candidate -> {
+                    int fullScore = score(candidate.searchText(), query);
+                    return candidate.withSearchScore(fullScore == 0 ? 0
+                            : fullScore + 2 * score(normalize(candidate.product().getName()), query));
+                })
                 .filter(candidate -> candidate.searchScore() > 0)
                 .sorted(Comparator.comparingInt(Candidate::searchScore).reversed())
                 .toList();
@@ -269,19 +275,68 @@ public class CatalogueListingController {
             ).reversed();
             default -> StringUtils.hasText(query)
                     ? Comparator.comparingInt(Candidate::searchScore).reversed()
-                    : Comparator.comparingInt(Candidate::stock).reversed();
+                    : Comparator.comparing((Candidate candidate) -> candidate.stock() <= 0);
         };
         return Comparator.comparing((Candidate candidate) -> candidate.primaryImage() == null)
                 .thenComparing(chosen)
                 .thenComparing(candidate -> Optional.ofNullable(candidate.product().getName()).orElse(""), String.CASE_INSENSITIVE_ORDER);
     }
 
+    private List<Candidate> browseOrder(List<Candidate> candidates) {
+        Map<String, Integer> familyPositions = new LinkedHashMap<>();
+        Map<String, Integer> departmentPositions = new LinkedHashMap<>();
+        List<BrowsePlacement> placements = new ArrayList<>();
+        // Give each collection one position before its other colours compete again.
+        List<Candidate> diverse = candidates.stream()
+                .map(candidate -> {
+                    String name = Objects.toString(candidate.product().getName(), "").strip();
+                    int parenthetical = name.indexOf('(');
+                    String collectionName = parenthetical > 0 ? name.substring(0, parenthetical) : name;
+                    String family = (candidate.stock() > 0 ? "available " : "sold-out ")
+                            + normalize(collectionName).replaceAll("^коллекция ", "")
+                                    .replaceAll("^(\\S+\\s+\\S+).*$", "$1");
+                    return new BrowsePlacement(candidate, familyPositions.merge(family, 1, Integer::sum));
+                })
+                .sorted(Comparator.comparingInt(BrowsePlacement::position))
+                .map(BrowsePlacement::candidate)
+                .toList();
+        for (Candidate candidate : diverse) {
+            String department = department(candidate.product());
+            int priority = DEPARTMENT_ORDER.indexOf(department);
+            if (priority < 0) priority = DEPARTMENT_ORDER.size();
+            int slot = departmentPositions.merge(department, 1, Integer::sum) - 1;
+            int position = priority + slot * (priority == 0 ? 2 : 10);
+            placements.add(new BrowsePlacement(candidate, position));
+        }
+        return placements.stream()
+                .sorted(Comparator.comparing((BrowsePlacement entry) -> entry.candidate().stock() <= 0)
+                        .thenComparing(entry -> entry.candidate().primaryImage() == null)
+                        .thenComparingInt(BrowsePlacement::position))
+                .map(BrowsePlacement::candidate)
+                .toList();
+    }
+
+    private String department(Product product) {
+        if (product.getCategories() == null) return "";
+        return product.getCategories().stream()
+                .filter(Objects::nonNull)
+                .map(category -> normalize(category.getSlug()))
+                .map(slug -> slug.equals("kpb") || slug.startsWith("постельное белье") ? "bedding" : slug)
+                .min(Comparator.comparingInt(key -> {
+                    int index = DEPARTMENT_ORDER.indexOf(key);
+                    return index < 0 ? DEPARTMENT_ORDER.size() : index;
+                }))
+                .orElse("");
+    }
+
+    private record BrowsePlacement(Candidate candidate, int position) {}
+
     private Facets buildFacets(List<Candidate> candidates, String effectiveCategory) {
-        long min = candidates.stream().mapToLong(Candidate::priceMinor)
+        long min = candidates.stream().flatMap(candidate -> candidate.choices().stream()).mapToLong(VariantChoice::priceMinor)
                 .filter(value -> value != Long.MAX_VALUE)
                 .min()
                 .orElse(0L);
-        long max = candidates.stream().mapToLong(Candidate::priceMinor)
+        long max = candidates.stream().flatMap(candidate -> candidate.choices().stream()).mapToLong(VariantChoice::priceMinor)
                 .filter(value -> value != Long.MAX_VALUE)
                 .max()
                 .orElse(0L);
@@ -321,7 +376,16 @@ public class CatalogueListingController {
                         .map(value -> new BrandFacet(value.slug, value.name, value.count))
                         .sorted(Comparator.comparing(BrandFacet::name, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
                         .toList(),
-                childCategories
+                childCategories,
+                java.util.Arrays.stream(BedSize.values()).map(size -> new ShopFacet(size.key, size.label,
+                        candidates.stream().filter(candidate -> candidate.choices().stream()
+                                .anyMatch(choice -> choice.size() == size && choice.stock() > 0)).count()))
+                        .filter(facet -> facet.count() > 0).toList(),
+                java.util.Arrays.stream(Fabric.values()).map(fabric -> new ShopFacet(fabric.key, fabric.label,
+                        candidates.stream().filter(candidate -> candidate.fabrics().contains(fabric)).count()))
+                        .filter(facet -> facet.count() > 0).toList(),
+                candidates.stream().filter(candidate -> candidate.choices().stream()
+                        .anyMatch(choice -> choice.response().isOnSale() && choice.stock() > 0)).count()
         );
     }
 
@@ -337,7 +401,7 @@ public class CatalogueListingController {
                 .count();
     }
 
-    private ProductCard toProductCard(Candidate candidate) {
+    private ProductCard toProductCard(Candidate candidate, boolean preselectVariant) {
         Product product = candidate.product();
         CatalogController.VariantResponse variant = candidate.variantResponse();
         List<CatalogController.CategorySummary> categories = categorySummaries(product);
@@ -359,7 +423,9 @@ public class CatalogueListingController {
                 candidate.brandSlug(),
                 candidate.brandName(),
                 variant,
-                variant != null ? List.of(variant) : List.of(),
+                candidate.choices().stream().map(VariantChoice::response).toList(),
+                true,
+                preselectVariant,
                 variant != null ? variant.getPrice() : null,
                 variant != null ? variant.getOldPrice() : null,
                 candidate.onSale(),
@@ -368,7 +434,11 @@ public class CatalogueListingController {
                 candidate.stock() > 0,
                 images,
                 media,
-                materialSizeAttributes(product, candidate.primaryVariant()),
+                materialSizeAttributes(product, candidate),
+                candidate.choices().stream().filter(choice -> choice.stock() > 0 && choice.size() != null)
+                        .map(choice -> choice.size().label).distinct().toList(),
+                candidate.choices().stream().filter(choice -> choice.stock() > 0 && choice.priceMinor() != Long.MAX_VALUE)
+                        .mapToLong(VariantChoice::priceMinor).max().orElse(0),
                 badges(candidate)
         );
     }
@@ -389,7 +459,7 @@ public class CatalogueListingController {
                 .toList();
     }
 
-    private List<String> materialSizeAttributes(Product product, ProductVariant variant) {
+    private List<String> materialSizeAttributes(Product product, Candidate candidate) {
         LinkedHashSet<String> attributes = new LinkedHashSet<>();
         responseFactory.deserializeSpecifications(product.getSpecifications()).stream()
                 .flatMap(section -> Optional.ofNullable(section.getItems()).orElse(List.of()).stream())
@@ -403,11 +473,8 @@ public class CatalogueListingController {
                 })
                 .limit(2)
                 .forEach(item -> attributes.add(item.getLabel() + ": " + item.getValue()));
-        if (variant != null && StringUtils.hasText(variant.getSizeLabel())) {
-            attributes.add("Размер: " + variant.getSizeLabel());
-        }
-        if (variant != null && StringUtils.hasText(variant.getColorLabel())) {
-            attributes.add("Цвет: " + variant.getColorLabel());
+        if (attributes.isEmpty() && !candidate.fabrics().isEmpty()) {
+            attributes.add(candidate.fabrics().getFirst().label);
         }
         return attributes.stream().limit(3).toList();
     }
@@ -432,6 +499,14 @@ public class CatalogueListingController {
         append(value, product.getName());
         append(value, product.getDescription());
         append(value, product.getSlug());
+        if (product.getVariants() != null) {
+            product.getVariants().stream().filter(Objects::nonNull).forEach(variant -> {
+                append(value, variant.getName());
+                append(value, variant.getSizeLabel());
+                BedSize size = CatalogueShopAttributes.bedSize(variant);
+                if (size != null) append(value, size.label);
+            });
+        }
         if (product.getBrand() != null) {
             append(value, product.getBrand().getName());
             append(value, product.getBrand().getSlug());
@@ -504,33 +579,54 @@ public class CatalogueListingController {
         return previous[right.length()];
     }
 
+    private record VariantChoice(CatalogController.VariantResponse response, BedSize size) {
+        int stock() {
+            return response.getStock();
+        }
+
+        long priceMinor() {
+            return response.getPrice() != null ? response.getPrice().getAmount() : Long.MAX_VALUE;
+        }
+    }
+
     private record Candidate(
             Product product,
-            ProductVariant primaryVariant,
-            CatalogController.VariantResponse variantResponse,
             ProductImage primaryImage,
-            long priceMinor,
-            int stock,
-            boolean onSale,
-            String brandSlug,
-            String brandName,
+            List<VariantChoice> choices,
+            List<Fabric> fabrics,
             String searchText,
             int searchScore
     ) {
         Candidate withSearchScore(int score) {
-            return new Candidate(
-                    product,
-                    primaryVariant,
-                    variantResponse,
-                    primaryImage,
-                    priceMinor,
-                    stock,
-                    onSale,
-                    brandSlug,
-                    brandName,
-                    searchText,
-                    score
-            );
+            return new Candidate(product, primaryImage, choices, fabrics, searchText, score);
+        }
+
+        Candidate withChoices(List<VariantChoice> matching) {
+            return new Candidate(product, primaryImage, matching, fabrics, searchText, searchScore);
+        }
+
+        CatalogController.VariantResponse variantResponse() {
+            return choices.isEmpty() ? null : choices.getFirst().response();
+        }
+
+        long priceMinor() {
+            return choices.isEmpty() ? Long.MAX_VALUE : choices.getFirst().priceMinor();
+        }
+
+        int stock() {
+            return choices.stream().mapToInt(VariantChoice::stock).sum();
+        }
+
+        boolean onSale() {
+            return variantResponse() != null && variantResponse().isOnSale();
+        }
+
+        String brandSlug() {
+            return product.getBrand() == null ? null : product.getBrand().getSlug();
+        }
+
+        String brandName() {
+            return product.getBrand() == null ? null : product.getBrand().getName();
         }
     }
 
@@ -580,6 +676,8 @@ public class CatalogueListingController {
             String brandName,
             CatalogController.VariantResponse primaryVariant,
             List<CatalogController.VariantResponse> variants,
+            boolean listingVariantsScoped,
+            boolean preselectVariant,
             Money price,
             Money oldPrice,
             boolean onSale,
@@ -589,6 +687,8 @@ public class CatalogueListingController {
             List<CatalogController.ImageResponse> images,
             MediaModels.MediaManifest primaryMedia,
             List<String> attributes,
+            List<String> availableSizes,
+            long maxPriceMinor,
             List<String> badges
     ) {
     }
@@ -596,9 +696,14 @@ public class CatalogueListingController {
     public record Facets(
             PriceFacet price,
             List<BrandFacet> brands,
-            List<CategoryFacet> childCategories
+            List<CategoryFacet> childCategories,
+            List<ShopFacet> bedSizes,
+            List<ShopFacet> fabrics,
+            long saleCount
     ) {
     }
+
+    public record ShopFacet(String key, String label, long count) {}
 
     public record PriceFacet(long minMinor, long maxMinor) {
     }

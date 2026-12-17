@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
 @Service
 public class PromotionPricingService implements CartPricingService {
@@ -47,6 +48,19 @@ public class PromotionPricingService implements CartPricingService {
 
     @Override
     public VariantPricing resolveVariantPricing(ProductVariant variant) {
+        List<Promotion> promotions = variant == null || variant.getPrice() == null
+                ? List.of()
+                : activePromotions();
+        return resolveVariantPricing(variant, promotions);
+    }
+
+    @Override
+    public Function<ProductVariant, VariantPricing> catalogueVariantPricing() {
+        List<Promotion> promotions = activePromotions();
+        return variant -> resolveVariantPricing(variant, promotions);
+    }
+
+    private VariantPricing resolveVariantPricing(ProductVariant variant, List<Promotion> promotions) {
         if (variant == null || variant.getPrice() == null) {
             return new VariantPricing(null, null, null, false, null, null, null);
         }
@@ -54,7 +68,7 @@ public class PromotionPricingService implements CartPricingService {
         long base = variant.getPrice().getAmount();
         Promotion bestPromotion = null;
         long bestAmount = base;
-        for (Promotion promotion : activePromotions()) {
+        for (Promotion promotion : promotions) {
             if (!"PRODUCT_SALE".equalsIgnoreCase(promotion.getType())
                     || !sameCurrency(variant.getPrice(), promotion)
                     || !targetsVariant(promotion, product, variant)) {
@@ -254,7 +268,7 @@ public class PromotionPricingService implements CartPricingService {
         if (!isActiveNow(promoCode)) {
             return new PromoCodeDiscount(0L, normalizedCode, "INACTIVE", false);
         }
-        if (promoCode.getMaxRedemptions() != null && promoCode.getRedemptionCount() >= promoCode.getMaxRedemptions()) {
+        if (promoCodeRepository.isRedemptionLimitReached(promoCode.getId())) {
             return new PromoCodeDiscount(0L, normalizedCode, "LIMIT_REACHED", false);
         }
         if (promoCode.getThresholdAmount() != null && saleSubtotal < promoCode.getThresholdAmount()) {

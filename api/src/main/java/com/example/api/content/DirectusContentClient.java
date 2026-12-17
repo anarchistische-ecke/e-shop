@@ -16,6 +16,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -24,6 +25,9 @@ import java.util.Map;
 @Component
 public class DirectusContentClient {
 
+    private static final String PAGE_FIELDS =
+            "id,slug,path,title,template,nav_label,summary,seo_title,seo_description,seo_image,robots,published_at";
+
     private static final ParameterizedTypeReference<DirectusItemsResponse<DirectusNavigationGroup>> NAVIGATION_GROUPS_RESPONSE =
             new ParameterizedTypeReference<>() {
             };
@@ -31,6 +35,9 @@ public class DirectusContentClient {
             new ParameterizedTypeReference<>() {
             };
     private static final ParameterizedTypeReference<DirectusItemsResponse<DirectusPage>> PAGES_RESPONSE =
+            new ParameterizedTypeReference<>() {
+            };
+    private static final ParameterizedTypeReference<DirectusItemsResponse<DirectusEditorialIndexPage>> EDITORIAL_INDEX_RESPONSE =
             new ParameterizedTypeReference<>() {
             };
     private static final ParameterizedTypeReference<DirectusItemsResponse<DirectusPageSection>> PAGE_SECTIONS_RESPONSE =
@@ -165,12 +172,67 @@ public class DirectusContentClient {
         return fetchPageBySlug(slug, ContentAccessMode.PUBLISHED);
     }
 
+    public List<DirectusEditorialIndexPage> listPublishedEditorialIndexPages() {
+        List<DirectusEditorialIndexPage> pages = new ArrayList<>();
+        int lastId = 0;
+        while (true) {
+            MultiValueMap<String, String> query = new LinkedMultiValueMap<>();
+            applyStatusFilter(query, ContentAccessMode.PUBLISHED);
+            query.add("sort", "id");
+            query.add("filter[id][_gt]", Integer.toString(lastId));
+            query.add("limit", "100");
+            query.add("fields", "id,slug,path,status,robots");
+            URI uri = itemsUri("page", query);
+            DirectusItemsResponse<DirectusEditorialIndexPage> response = observe(
+                    "editorial_index_pages", ContentAccessMode.PUBLISHED, uri,
+                    () -> request(uri).retrieve().body(EDITORIAL_INDEX_RESPONSE)
+            );
+            if (response == null || response.data() == null) {
+                throw new IllegalStateException("Invalid Directus editorial index page response");
+            }
+            if (response.data().isEmpty()) {
+                return pages;
+            }
+            for (DirectusEditorialIndexPage page : response.data()) {
+                if (page == null || page.id() == null || page.id() <= lastId) {
+                    throw new IllegalStateException("Invalid Directus editorial index page order");
+                }
+                lastId = page.id();
+                pages.add(page);
+            }
+        }
+    }
+
+    public DirectusPage fetchPublishedPageByPath(String path) {
+        MultiValueMap<String, String> query = new LinkedMultiValueMap<>();
+        query.add("filter[path][_eq]", path);
+        applyStatusFilter(query, ContentAccessMode.PUBLISHED);
+        query.add("limit", "2");
+        query.add("fields", PAGE_FIELDS + ",status");
+
+        URI uri = itemsUri("page", query);
+        return observe("page", ContentAccessMode.PUBLISHED, uri, () -> {
+            DirectusItemsResponse<DirectusPage> response = request(uri)
+                    .retrieve()
+                    .body(PAGES_RESPONSE);
+            List<DirectusPage> pages = response == null ? null : response.data();
+            if (pages == null || pages.size() != 1) {
+                throw new ContentNotFoundException("Editorial page not found");
+            }
+            DirectusPage page = pages.getFirst();
+            if (page == null || !path.equals(page.path()) || !"published".equals(page.status())) {
+                throw new ContentNotFoundException("Editorial page not found");
+            }
+            return page;
+        });
+    }
+
     public DirectusPage fetchPageBySlug(String slug, ContentAccessMode accessMode) {
         MultiValueMap<String, String> query = new LinkedMultiValueMap<>();
         query.add("filter[slug][_eq]", slug);
         applyStatusFilter(query, accessMode);
         query.add("limit", "1");
-        query.add("fields", "id,slug,path,title,template,nav_label,summary,seo_title,seo_description,seo_image,robots,published_at");
+        query.add("fields", PAGE_FIELDS);
 
         URI uri = itemsUri("page", query);
         return observe("page", accessMode, uri, () -> {
@@ -316,12 +378,20 @@ public class DirectusContentClient {
     }
 
     public String assetUrl(String fileId) {
+        return assetUrl(fileId, "/assets/{id}");
+    }
+
+    public String publishedAssetUrl(String fileId) {
+        return assetUrl(fileId, "/storefront-ops-bridge/published-media/{id}");
+    }
+
+    private String assetUrl(String fileId, String path) {
         if (!StringUtils.hasText(fileId)) {
             return "";
         }
 
         return UriComponentsBuilder.fromHttpUrl(assetBaseUrl())
-                .path("/assets/{id}")
+                .path(path)
                 .buildAndExpand(fileId.trim())
                 .encode()
                 .toUriString();
@@ -519,6 +589,10 @@ public class DirectusContentClient {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record DirectusEditorialIndexPage(Integer id, String slug, String path, String status, String robots) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record DirectusPage(
             Integer id,
             String slug,
@@ -531,8 +605,18 @@ public class DirectusContentClient {
             @JsonProperty("seo_description") String seoDescription,
             @JsonProperty("seo_image") String seoImage,
             String robots,
-            @JsonProperty("published_at") OffsetDateTime publishedAt
+            @JsonProperty("published_at") OffsetDateTime publishedAt,
+            String status
     ) {
+        public DirectusPage(
+                Integer id, String slug, String path, String title, String template,
+                String navLabel, String summary, String seoTitle, String seoDescription,
+                String seoImage, String robots, OffsetDateTime publishedAt
+        ) {
+            this(id, slug, path, title, template, navLabel, summary, seoTitle,
+                    seoDescription, seoImage, robots, publishedAt, null);
+        }
+
         public DirectusPage(
                 Integer id,
                 String slug,
@@ -548,7 +632,7 @@ public class DirectusContentClient {
         ) {
             this(
                     id, slug, path, title, template, navLabel, summary, seoTitle,
-                    seoDescription, seoImage, "index,follow", publishedAt
+                    seoDescription, seoImage, "index,follow", publishedAt, null
             );
         }
     }

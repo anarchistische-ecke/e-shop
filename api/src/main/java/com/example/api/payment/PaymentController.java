@@ -3,6 +3,7 @@ package com.example.api.payment;
 import com.example.api.admincms.DirectusAdminService;
 import com.example.api.admincms.DirectusAdminModels.TaxConfigurationView;
 import com.example.api.metrika.MetrikaOutboxService;
+import com.example.payment.domain.CheckoutMethod;
 import com.example.payment.domain.Payment;
 import com.example.payment.service.PaymentService;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -91,17 +92,20 @@ public class PaymentController {
     public ResponseEntity<PublicPaymentConfig> getPublicConfig() {
         String confirmationMode = resolveConfirmationMode(publicConfirmationMode);
         String providerName = safeValue(publicProviderName, "YooKassa");
+        boolean selectable = yooKassaEnabled && "REDIRECT".equals(confirmationMode)
+                && "YOOKASSA".equalsIgnoreCase(safeValue(publicProviderCode, "YOOKASSA"));
         return ResponseEntity.ok(new PublicPaymentConfig(
                 yooKassaEnabled,
                 safeValue(publicProviderCode, "YOOKASSA"),
                 providerName,
-                safeValue(publicMethodSummary, "карта / СБП"),
+                selectable ? "СБП, карта, SberPay, ЮMoney" : safeValue(publicMethodSummary, "карта / СБП"),
                 resolveCheckoutDescription(providerName, confirmationMode),
                 resolveResumePaymentLabel(providerName, confirmationMode),
                 confirmationMode,
-                yooKassaEnabled && "EMBEDDED".equals(confirmationMode),
+                selectable || (yooKassaEnabled && "EMBEDDED".equals(confirmationMode)),
                 safeValue(publicWidgetScriptUrl, "https://yookassa.ru/checkout-widget/v1/checkout-widget.js"),
-                List.of("CARD", "SBP"),
+                selectable ? CheckoutMethod.codes() : List.of("CARD", "SBP"),
+                selectable,
                 true,
                 false,
                 false,
@@ -229,7 +233,7 @@ public class PaymentController {
                     if (directusAdminService != null) {
                         directusAdminService.markManagerPaymentLinkPaid(order.getId());
                     }
-                    recordPaid(order);
+                    recordPaid(order, payment);
                 }
                 return ResponseEntity.ok().build();
             }
@@ -243,9 +247,9 @@ public class PaymentController {
         return StringUtils.hasText(value) ? value.trim() : fallback;
     }
 
-    private void recordPaid(Order order) {
+    private void recordPaid(Order order, Payment payment) {
         if (metrikaOutboxService != null) {
-            metrikaOutboxService.recordOrderPaid(order);
+            metrikaOutboxService.recordOrderPaid(order, payment);
         }
     }
 
@@ -317,6 +321,7 @@ public class PaymentController {
             boolean supportsEmbedded,
             String widgetScriptUrl,
             List<String> methods,
+            boolean methodSelection,
             boolean fullPrepayment,
             boolean splitPaymentsEnabled,
             boolean cashOnDeliveryEnabled,

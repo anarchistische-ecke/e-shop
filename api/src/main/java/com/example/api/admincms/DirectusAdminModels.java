@@ -339,8 +339,15 @@ public final class DirectusAdminModels {
             Integer maxRedemptions,
             int redemptionCount,
             String description,
-            boolean activeNow
+            boolean activeNow,
+            long activeHoldCount
     ) {
+        public PromoCodeView(UUID id, String code, String status, Integer discountPercent, Long discountAmount,
+                             Long thresholdAmount, OffsetDateTime startsAt, OffsetDateTime endsAt,
+                             Integer maxRedemptions, int redemptionCount, String description, boolean activeNow) {
+            this(id, code, status, discountPercent, discountAmount, thresholdAmount, startsAt, endsAt,
+                    maxRedemptions, redemptionCount, description, activeNow, 0L);
+        }
     }
 
     public record TaxConfigurationRequest(

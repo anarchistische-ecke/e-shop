@@ -40,6 +40,8 @@ export const STOREFRONT_OPS_TAB_PROP_KEYS = [
   "activeTabHasMasterDetail",
   "activeTabLabel",
   "filteredProducts",
+  "searchCatalogue",
+  "changeCataloguePage",
   "filteredCategories",
   "filteredBrands",
   "filteredInventory",

@@ -168,6 +168,7 @@ class DirectusContentClientHttpTest {
         assertThat(request.getRequestUrl().encodedPath()).isEqualTo("/files");
         assertThat(request.getRequestUrl().queryParameter("filter[id][_in]")).isEqualTo("file-1");
         assertThat(client.assetUrl(" file-1 ")).isEqualTo(server.url("/assets/file-1").toString());
+        assertThat(client.publishedAssetUrl(" file-1 ")).isEqualTo(server.url("/storefront-ops-bridge/published-media/file-1").toString());
     }
 
     @Test
@@ -185,6 +186,13 @@ class DirectusContentClientHttpTest {
         );
 
         assertThat(publicClient.assetUrl(" file-1 ")).isEqualTo("https://cms.example.com/assets/file-1");
+        assertThat(publicClient.publishedAssetUrl(" file-1 ")).isEqualTo("https://cms.example.com/storefront-ops-bridge/published-media/file-1");
+    }
+
+    @Test
+    void publishedAssetUrl_returnsEmptyForNullOrBlank() {
+        assertThat(client.publishedAssetUrl(null)).isEmpty();
+        assertThat(client.publishedAssetUrl("   ")).isEmpty();
     }
 
     @Test
@@ -198,6 +206,75 @@ class DirectusContentClientHttpTest {
         assertThatThrownBy(() -> client.fetchPageBySlug("missing", ContentAccessMode.PUBLISHED))
                 .isInstanceOf(ContentNotFoundException.class)
                 .hasMessage("Published page not found in Directus for slug: missing");
+    }
+
+    @Test
+    void fetchPublishedPageByPath_sendsExactPathFilter() throws Exception {
+        enqueueJson("""
+                {"data":[{"id":5,"slug":"actual-slug","path":"/профиль/","title":"T","status":"published"}]}
+                """);
+
+        DirectusContentClient.DirectusPage page = client.fetchPublishedPageByPath("/профиль/");
+        RecordedRequest request = takeRequest();
+
+        assertThat(page.id()).isEqualTo(5);
+        assertThat(page.slug()).isEqualTo("actual-slug");
+        assertThat(request.getRequestUrl().encodedPath()).isEqualTo("/items/page");
+        assertThat(request.getRequestUrl().queryParameter("filter[path][_eq]")).isEqualTo("/профиль/");
+        assertThat(request.getRequestUrl().queryParameter("filter[status][_eq]")).isEqualTo("published");
+        assertThat(request.getRequestUrl().queryParameter("limit")).isEqualTo("2");
+    }
+
+    @Test
+    void fetchPublishedPageByPath_throwsNotFoundForAmbiguousOrUnpublishedResult() {
+        String[] bodies = {
+                "{\"data\":[]}",
+                "{\"data\":[{\"id\":1,\"slug\":\"a\",\"path\":\"/p\",\"status\":\"published\"},{\"id\":2,\"slug\":\"b\",\"path\":\"/p\",\"status\":\"published\"}]}",
+                "{\"data\":[{\"id\":1,\"slug\":\"a\",\"path\":\"/other\",\"status\":\"published\"}]}",
+                "{\"data\":[{\"id\":1,\"slug\":\"a\",\"path\":\"/p\",\"status\":\"draft\"}]}",
+                "{\"data\":[{\"id\":1,\"slug\":\"a\",\"path\":\"/p\"}]}"
+        };
+        for (String body : bodies) {
+            enqueueJson(body);
+            assertThatThrownBy(() -> client.fetchPublishedPageByPath("/p"))
+                    .isInstanceOf(ContentNotFoundException.class);
+        }
+        assertThat(server.getRequestCount()).isEqualTo(bodies.length);
+    }
+
+    @Test
+    void listPublishedEditorialIndexPages_followsCursorThroughShortPages() throws Exception {
+        enqueueJson("""
+                {"data":[{"id":2,"slug":"first","path":"/Первый/","status":"published","robots":"index"}]}
+                """);
+        enqueueJson("""
+                {"data":[{"id":9,"slug":"next","path":"/Next","status":"published","robots":"noindex"}]}
+                """);
+        enqueueJson("{\"data\":[]}");
+
+        assertThat(client.listPublishedEditorialIndexPages()).containsExactly(
+                new DirectusContentClient.DirectusEditorialIndexPage(2, "first", "/Первый/", "published", "index"),
+                new DirectusContentClient.DirectusEditorialIndexPage(9, "next", "/Next", "published", "noindex")
+        );
+        var first = takeRequest().getRequestUrl();
+        assertThat(first.encodedPath()).isEqualTo("/items/page");
+        assertThat(first.queryParameter("filter[status][_eq]")).isEqualTo("published");
+        assertThat(first.queryParameter("filter[id][_gt]")).isEqualTo("0");
+        assertThat(first.queryParameter("sort")).isEqualTo("id");
+        assertThat(first.queryParameter("limit")).isEqualTo("100");
+        assertThat(first.queryParameter("fields")).isEqualTo("id,slug,path,status,robots");
+        assertThat(takeRequest().getRequestUrl().queryParameter("filter[id][_gt]")).isEqualTo("2");
+        assertThat(takeRequest().getRequestUrl().queryParameter("filter[id][_gt]")).isEqualTo("9");
+    }
+
+    @Test
+    void listPublishedEditorialIndexPages_rejectsNonIncreasingIds() {
+        enqueueJson("{\"data\":[{\"id\":2}]}");
+        enqueueJson("{\"data\":[{\"id\":2}]}");
+
+        assertThatThrownBy(client::listPublishedEditorialIndexPages)
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(server.getRequestCount()).isEqualTo(2);
     }
 
     private void enqueueJson(String body) {

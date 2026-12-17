@@ -1,107 +1,78 @@
 <template>
   <private-view class="workspace-view" title="Управление витриной">
     <template #actions>
-      <v-button secondary @click="copyCurrentLink" :disabled="isRefreshing">
-        Копировать ссылку
+      <v-button
+        class="workspace-header-action"
+        secondary
+        icon
+        title="Копировать ссылку"
+        @click="copyCurrentLink"
+        :disabled="isRefreshing"
+      >
+        <v-icon name="link" aria-hidden="true" />
+        <span class="workspace-header-action-label">Копировать ссылку</span>
       </v-button>
-      <v-button @click="refreshCurrentTab" :loading="isRefreshing">
-        Обновить
+      <v-button
+        class="workspace-header-action"
+        secondary
+        icon
+        title="Обновить"
+        @click="refreshCurrentTab"
+        :loading="isRefreshing"
+      >
+        <v-icon name="refresh" aria-hidden="true" />
+        <span class="workspace-header-action-label">Обновить</span>
       </v-button>
     </template>
 
-    <teleport v-if="navigationTarget" :to="navigationTarget">
-      <div class="pane-tabs-carousel pane-tabs-carousel-navigation" :class="tabCarouselClasses">
-        <button
-          class="pane-tabs-arrow pane-tabs-arrow-left"
-          type="button"
-          aria-label="Прокрутить разделы влево"
-          :disabled="!canScrollTabsLeft"
-          @click="scrollTabs('left')"
-        >
-          ‹
-        </button>
-        <nav
-          ref="tabRail"
-          class="pane-tabs pane-tabs-navigation"
-          aria-label="Разделы управления витриной"
-          @scroll.passive="handleTabRailScroll"
-        >
-          <button
-            v-for="tab in visibleTabs"
-            :key="tab.id"
-            type="button"
-            class="pane-tab"
-            :class="{ active: activeTab === tab.id }"
-            @click="setActiveTab(tab.id)"
-          >
-            <span>{{ tab.label }}</span>
-            <small>{{ tabCount(tab.id) }}</small>
-          </button>
-        </nav>
-        <button
-          class="pane-tabs-arrow pane-tabs-arrow-right"
-          type="button"
-          aria-label="Прокрутить разделы вправо"
-          :disabled="!canScrollTabsRight"
-          @click="scrollTabs('right')"
-        >
-          ›
-        </button>
-      </div>
-    </teleport>
-
     <div class="workspace storefront-ops">
-      <div v-if="!navigationTarget" class="pane-tabs-carousel pane-tabs-carousel-inline" :class="tabCarouselClasses">
-        <button
-          class="pane-tabs-arrow pane-tabs-arrow-left"
-          type="button"
-          aria-label="Прокрутить разделы влево"
-          :disabled="!canScrollTabsLeft"
-          @click="scrollTabs('left')"
-        >
-          ‹
-        </button>
-        <nav
-          ref="tabRail"
-          class="pane-tabs pane-tabs-inline"
-          aria-label="Разделы управления витриной"
-          @scroll.passive="handleTabRailScroll"
-        >
+      <div v-if="visibleTabs.length" class="storefront-nav">
+        <nav class="storefront-nav-desktop" aria-label="Разделы управления витриной">
           <button
             v-for="tab in visibleTabs"
             :key="tab.id"
             type="button"
-            class="pane-tab"
+            class="storefront-nav-button"
             :class="{ active: activeTab === tab.id }"
-            @click="setActiveTab(tab.id)"
+            :aria-current="activeTab === tab.id ? 'page' : undefined"
+            @click="handleDesktopTabClick(tab.id)"
           >
-            <span>{{ tab.label }}</span>
-            <small>{{ tabCount(tab.id) }}</small>
+            {{ tab.label }}
           </button>
         </nav>
-        <button
-          class="pane-tabs-arrow pane-tabs-arrow-right"
-          type="button"
-          aria-label="Прокрутить разделы вправо"
-          :disabled="!canScrollTabsRight"
-          @click="scrollTabs('right')"
-        >
-          ›
-        </button>
+        <label class="storefront-nav-mobile">
+          <span class="storefront-nav-mobile-label">Раздел</span>
+          <select
+            class="storefront-nav-select"
+            aria-label="Раздел управления витриной"
+            :value="activeTab"
+            @change="handleMobileTabChange"
+          >
+            <option
+              v-for="tab in visibleTabs"
+              :key="tab.id"
+              :value="tab.id"
+            >
+              {{ tab.label }}
+            </option>
+          </select>
+        </label>
       </div>
 
-      <div v-if="accessState.loaded" class="access-context">
-        <strong>{{ accessRoleLabel }}</strong>
-        <span>{{ managerAnalyticsNotice }}</span>
-      </div>
+      <p
+        v-if="accessState.loaded && managerAnalyticsNotice"
+        class="manager-helper-text"
+      >
+        {{ managerAnalyticsNotice }}
+      </p>
 
       <div v-if="pageError" class="status-banner status-banner-error">
-        <div class="status-banner-copy">
+        <div class="status-banner-copy" role="alert">
           <strong>Ошибка</strong>
           <span>{{ pageError }}</span>
         </div>
         <button class="status-banner-close" type="button" aria-label="Закрыть уведомление" @click="clearMessages">
-          ×
+          <v-icon name="close" />
         </button>
       </div>
       <div
@@ -109,12 +80,12 @@
         class="status-banner"
         :class="pageNotice.type === 'success' ? 'status-banner-success' : 'status-banner-info'"
       >
-        <div class="status-banner-copy">
+        <div class="status-banner-copy" role="status">
           <strong>{{ pageNotice.type === 'success' ? 'Готово' : 'Информация' }}</strong>
           <span>{{ pageNotice.text }}</span>
         </div>
         <button class="status-banner-close" type="button" aria-label="Закрыть уведомление" @click="clearMessages">
-          ×
+          <v-icon name="close" />
         </button>
       </div>
 
@@ -133,7 +104,6 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import './storefront-ops.css';
 import StorefrontOpsActiveTab from './components/StorefrontOpsActiveTab.js';
 import AlertsTab from './components/tabs/AlertsTab.vue';
@@ -167,13 +137,10 @@ const {
   copyCurrentLink,
   refreshCurrentTab,
   isRefreshing,
-  navigationTarget,
   visibleTabs,
   activeTab,
   setActiveTab,
-  tabCount,
   accessState,
-  accessRoleLabel,
   managerAnalyticsNotice,
   pageError,
   pageNotice,
@@ -182,89 +149,110 @@ const {
   storefrontOpsViewProps,
 } = useStorefrontOpsWorkspace(tabComponents);
 
-const tabRail = ref(null);
-const isTabRailScrollable = ref(false);
-const canScrollTabsLeft = ref(false);
-const canScrollTabsRight = ref(false);
-let tabRailResizeObserver = null;
-
-const tabCarouselClasses = computed(() => ({
-  'is-scrollable': isTabRailScrollable.value,
-  'can-scroll-left': canScrollTabsLeft.value,
-  'can-scroll-right': canScrollTabsRight.value,
-}));
-
-function updateTabRailScrollState() {
-  const rail = tabRail.value;
-
-  if (!rail) {
-    isTabRailScrollable.value = false;
-    canScrollTabsLeft.value = false;
-    canScrollTabsRight.value = false;
+function handleDesktopTabClick(tabId) {
+  if (activeTab.value === tabId) {
     return;
   }
-
-  const maxScrollLeft = Math.max(0, rail.scrollWidth - rail.clientWidth);
-  const scrollLeft = Math.max(0, rail.scrollLeft);
-
-  isTabRailScrollable.value = maxScrollLeft > 2;
-  canScrollTabsLeft.value = scrollLeft > 2;
-  canScrollTabsRight.value = scrollLeft < maxScrollLeft - 2;
+  setActiveTab(tabId);
 }
 
-function handleTabRailScroll() {
-  updateTabRailScrollState();
+function handleMobileTabChange(event) {
+  setActiveTab(event.currentTarget.value);
+  event.currentTarget.value = activeTab.value;
 }
-
-function scrollTabs(direction) {
-  const rail = tabRail.value;
-
-  if (!rail) {
-    return;
-  }
-
-  const distance = Math.max(rail.clientWidth * 0.72, 180);
-  rail.scrollBy({
-    left: direction === 'left' ? -distance : distance,
-    behavior: 'smooth',
-  });
-}
-
-function disconnectTabRailObserver() {
-  tabRailResizeObserver?.disconnect();
-  tabRailResizeObserver = null;
-}
-
-async function syncTabRailObserver() {
-  await nextTick();
-  disconnectTabRailObserver();
-
-  const rail = tabRail.value;
-
-  if (!rail) {
-    updateTabRailScrollState();
-    return;
-  }
-
-  if (typeof window !== 'undefined' && 'ResizeObserver' in window) {
-    tabRailResizeObserver = new window.ResizeObserver(() => {
-      updateTabRailScrollState();
-    });
-    tabRailResizeObserver.observe(rail);
-  }
-
-  updateTabRailScrollState();
-}
-
-onMounted(() => {
-  syncTabRailObserver();
-});
-
-watch([visibleTabs, navigationTarget], () => {
-  syncTabRailObserver();
-});
-
-onBeforeUnmount(() => {
-  disconnectTabRailObserver();
-});
 </script>
+
+<style scoped>
+.workspace-header-action {
+  --v-button-height: 44px;
+  --v-button-width: 44px;
+}
+
+.workspace-header-action-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.storefront-nav {
+  flex-shrink: 0;
+}
+
+.storefront-nav-desktop {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--theme--spacing--2, 8px);
+}
+
+.storefront-nav-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--theme--border-color);
+  border-radius: var(--theme--border-radius, 6px);
+  background: var(--theme--background-subdued);
+  color: var(--theme--foreground-normal);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.storefront-nav-button.active {
+  background: var(--theme--primary);
+  color: #fff;
+  font-weight: 700;
+  border-color: var(--theme--primary);
+}
+
+.storefront-nav-button:focus-visible,
+.storefront-nav-select:focus-visible {
+  outline: 2px solid var(--theme--primary);
+  outline-offset: 2px;
+}
+
+.storefront-nav-mobile {
+  display: none;
+  flex-direction: column;
+  gap: var(--theme--spacing--1, 4px);
+}
+
+.storefront-nav-mobile-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--theme--foreground-normal);
+}
+
+.storefront-nav-select {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--theme--border-color);
+  border-radius: var(--theme--border-radius, 6px);
+  background: var(--theme--background-subdued);
+  color: var(--theme--foreground-normal);
+  font: inherit;
+}
+
+@media (max-width: 1023px) {
+  .storefront-nav-desktop {
+    display: none;
+  }
+
+  .storefront-nav-mobile {
+    display: flex;
+  }
+
+  .storefront-nav-select {
+    font-size: 16px;
+  }
+}
+
+.manager-helper-text {
+  margin: 0;
+  color: var(--theme--foreground-normal);
+}
+
+</style>

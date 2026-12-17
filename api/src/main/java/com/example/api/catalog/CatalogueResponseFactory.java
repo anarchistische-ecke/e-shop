@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Component
@@ -112,11 +113,19 @@ public class CatalogueResponseFactory {
     }
 
     public CatalogController.VariantResponse toVariantResponse(ProductVariant variant) {
+        return toVariantResponse(variant, pricingService.resolveVariantPricing(variant));
+    }
+
+    Function<ProductVariant, CatalogController.VariantResponse> catalogueVariantMapper() {
+        var pricing = pricingService.catalogueVariantPricing();
+        return variant -> toVariantResponse(variant, pricing.apply(variant));
+    }
+
+    private CatalogController.VariantResponse toVariantResponse(ProductVariant variant, VariantPricing pricing) {
         CatalogController.VariantResponse response = new CatalogController.VariantResponse();
         response.setId(variant.getId());
         response.setSku(variant.getSku());
         response.setName(variant.getName());
-        VariantPricing pricing = pricingService.resolveVariantPricing(variant);
         response.setPrice(pricing.unitPrice());
         response.setOldPrice(pricing.saleApplied() ? pricing.originalUnitPrice() : null);
         response.setOnSale(pricing.saleApplied());

@@ -13,10 +13,12 @@ import com.example.catalog.repository.ProductVariantRepository;
 import com.example.common.domain.Money;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -33,6 +35,8 @@ import java.util.UUID;
 @Service
 @Transactional
 public class CatalogService {
+    private static final String FOREIGN_KEY_SQL_STATE = "23503";
+
     private final ProductRepository productRepository;
     private final ProductVariantRepository variantRepository;
     private final BrandRepository brandRepository;
@@ -74,9 +78,8 @@ public class CatalogService {
         ProductVariant variant = new ProductVariant(sku, name, price, stock);
         applyVariantMerchandising(variant, weightGrossG, lengthMm, widthMm, heightMm, colorCode, colorLabel, colorHex, sizeCode, sizeLabel, sortOrder);
         product.addVariant(variant);
-        // saving the product will cascade to the variant
-        productRepository.save(product);
-        return variant;
+        // persist the new variant explicitly and return the managed instance with its generated id
+        return variantRepository.save(variant);
     }
 
     public ProductVariant updateVariant(UUID productId,
@@ -206,7 +209,12 @@ public class CatalogService {
         if (variant.getProduct() == null || !variant.getProduct().getId().equals(productId)) {
             throw new IllegalArgumentException("Variant does not belong to product: " + productId);
         }
-        variantRepository.delete(variant);
+        try {
+            variantRepository.delete(variant);
+            variantRepository.flush();
+        } catch (DataIntegrityViolationException error) {
+            throw translateForeignKeyConflict(error, "Вариант связан с историей операций и не может быть удалён.");
+        }
     }
 
     public ProductImage addProductImage(UUID productId, String url, String objectKey, int position, UUID variantId) {
@@ -236,7 +244,7 @@ public class CatalogService {
         return images;
     }
 
-    public Map<UUID, ProductImage> getPrimaryProductImages(Collection<UUID> productIds) {
+    public Map<UUID, ProductImage> getPrimaryProductImages(Collection<UUID> productIds, Map<UUID, UUID> preferredImageIds) {
         if (productIds == null || productIds.isEmpty()) {
             return Map.of();
         }
@@ -244,7 +252,12 @@ public class CatalogService {
         imageRepository.findByProduct_IdInOrderByPositionAscCreatedAtDesc(productIds)
                 .forEach(image -> {
                     if (image.getProduct() != null && image.getProduct().getId() != null) {
-                        primaryByProduct.putIfAbsent(image.getProduct().getId(), image);
+                        UUID productId = image.getProduct().getId();
+                        if (Objects.equals(preferredImageIds.get(productId), image.getId())) {
+                            primaryByProduct.put(productId, image);
+                        } else {
+                            primaryByProduct.putIfAbsent(productId, image);
+                        }
                     }
                 });
         return primaryByProduct;
@@ -358,11 +371,20 @@ public class CatalogService {
 
     @Transactional
     public Optional<Product> getProductBySlug(String slug) {
+        Optional<Product> product = findProductBySlug(slug);
+        product.ifPresent(this::hydrateProduct);
+        return product;
+    }
+
+    public boolean hasActiveProductSlug(String slug) {
+        return findProductBySlug(slug).map(Product::isIsActive).orElse(false);
+    }
+
+    private Optional<Product> findProductBySlug(String slug) {
         Optional<Product> product = productRepository.findBySlug(slug);
         if (product.isEmpty() && slug != null && !slug.isBlank()) {
             product = productRepository.findByNormalizedSlug(slug).stream().findFirst();
         }
-        product.ifPresent(this::hydrateProduct);
         return product;
     }
 
@@ -431,7 +453,20 @@ public class CatalogService {
         if (!productRepository.existsById(id)) {
             throw new IllegalArgumentException("Product not found: " + id);
         }
-        productRepository.deleteById(id);
+        try {
+            productRepository.deleteById(id);
+            productRepository.flush();
+        } catch (DataIntegrityViolationException error) {
+            throw translateForeignKeyConflict(error,
+                    "Товар связан с историей операций. Снимите его с продажи, чтобы сохранить историю.");
+        }
+    }
+
+    private RuntimeException translateForeignKeyConflict(DataIntegrityViolationException error, String message) {
+        return error.getMostSpecificCause() instanceof SQLException sqlException
+                && FOREIGN_KEY_SQL_STATE.equals(sqlException.getSQLState())
+                ? new IllegalStateException(message, error)
+                : error;
     }
 
     private void hydrateProduct(Product product) {

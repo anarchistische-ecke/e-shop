@@ -35,7 +35,7 @@ public class PromoCode extends BaseEntity {
     @Column(name = "max_redemptions")
     private Integer maxRedemptions;
 
-    @Column(name = "redemption_count", nullable = false)
+    @Column(name = "redemption_count", nullable = false, updatable = false)
     private int redemptionCount;
 
     @Column(name = "description")

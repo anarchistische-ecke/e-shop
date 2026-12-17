@@ -61,13 +61,14 @@ public class StorefrontOpsWorkspaceController {
     public ResponseEntity<StorefrontOpsWorkspaceModels.ProductWorkspaceList> listProducts(
             @RequestParam(name = "q", required = false) String query,
             @RequestParam(name = "keys", required = false) String keys,
+            @RequestParam(name = "offset", defaultValue = "0") int offset,
             @RequestParam(name = "limit", defaultValue = "120") int limit,
             @RequestParam(name = "includeInactive", defaultValue = "true") boolean includeInactive,
             HttpServletRequest request
     ) {
         DirectusBridgeSecurity.DirectusBridgePrincipal principal = authorize(request);
         Set<String> selectedKeys = parseKeySet(keys);
-        List<Product> products = catalogService.getAllProducts().stream()
+        List<Product> matches = catalogService.getAllProducts().stream()
                 .filter(product -> includeInactive || product.isIsActive())
                 .filter(product -> selectedKeys.contains(normalize(product.getSlug())) || matchesQuery(query,
                         product.getName(),
@@ -79,7 +80,11 @@ public class StorefrontOpsWorkspaceController {
                 ))
                 .sorted(Comparator
                         .comparing((Product product) -> !selectedKeys.contains(normalize(product.getSlug())))
-                        .thenComparing(Product::getName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                        .thenComparing(Product::getName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+                        .thenComparing(Product::getSlug, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        List<Product> products = matches.stream()
+                .skip(Math.max(0, offset))
                 .limit(clampWorkspaceLimit(limit))
                 .toList();
         OverlayLookupResult productOverlays = loadPreviewProductOverlays(products);
@@ -96,7 +101,8 @@ public class StorefrontOpsWorkspaceController {
                         .toList(),
                 workspaceFactory.toBrandOptions(catalogService.listAllInBrand()),
                 workspaceFactory.toCategoryOptions(catalogService.listAllInCategory()),
-                productOverlays.readFailed()
+                productOverlays.readFailed(),
+                matches.size()
         ));
     }
 
@@ -121,17 +127,21 @@ public class StorefrontOpsWorkspaceController {
     public ResponseEntity<StorefrontOpsWorkspaceModels.CategoryWorkspaceList> listCategories(
             @RequestParam(name = "q", required = false) String query,
             @RequestParam(name = "keys", required = false) String keys,
+            @RequestParam(name = "offset", defaultValue = "0") int offset,
             @RequestParam(name = "limit", defaultValue = "120") int limit,
             @RequestParam(name = "includeInactive", defaultValue = "true") boolean includeInactive,
             HttpServletRequest request
     ) {
         DirectusBridgeSecurity.DirectusBridgePrincipal principal = authorize(request);
         Set<String> selectedKeys = parseKeySet(keys);
-        List<Category> categories = catalogService.listAllInCategory().stream()
+        List<Category> matches = catalogService.listAllInCategory().stream()
                 .filter(category -> includeInactive || category.isIsActive())
                 .filter(category -> selectedKeys.contains(normalize(category.getSlug())) ||
                         matchesQuery(query, category.getName(), category.getSlug(), category.getFullPath(), category.getDescription()))
                 .sorted(Comparator.comparing((Category category) -> !selectedKeys.contains(normalize(category.getSlug()))))
+                .toList();
+        List<Category> categories = matches.stream()
+                .skip(Math.max(0, offset))
                 .limit(clampWorkspaceLimit(limit))
                 .toList();
         OverlayLookupResult categoryOverlays = loadPreviewCategoryOverlays(categories);
@@ -147,7 +157,8 @@ public class StorefrontOpsWorkspaceController {
                         .map(category -> workspaceFactory.toCategorySummary(category, categoryOverlays.overlays().get(normalize(category.getSlug()))))
                         .toList(),
                 workspaceFactory.toCategoryOptions(catalogService.listAllInCategory()),
-                categoryOverlays.readFailed()
+                categoryOverlays.readFailed(),
+                matches.size()
         ));
     }
 

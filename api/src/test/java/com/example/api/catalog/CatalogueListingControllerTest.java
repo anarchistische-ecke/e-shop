@@ -41,7 +41,7 @@ class CatalogueListingControllerTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(
-                new CatalogueListingController(catalogService, responseFactory)
+                new CatalogueListingController(catalogService, responseFactory, new CatalogueLeadPhotoProperties())
         ).build();
     }
 
@@ -60,12 +60,11 @@ class CatalogueListingControllerTest {
         image.setId(UUID.randomUUID());
 
         when(catalogService.getProducts("kpb", null)).thenReturn(List.of(first, second));
-        when(catalogService.getPrimaryProductImages(List.of(first.getId(), second.getId())))
+        when(catalogService.getPrimaryProductImages(List.of(first.getId(), second.getId()), java.util.Map.of()))
                 .thenReturn(java.util.Map.of(first.getId(), image));
         when(catalogService.listAllInCategory()).thenReturn(List.of(category));
         when(catalogService.getBySlug("kpb")).thenReturn(java.util.Optional.of(category));
-        when(responseFactory.toVariantResponse(any(ProductVariant.class)))
-                .thenAnswer(invocation -> variantResponse(invocation.getArgument(0)));
+        when(responseFactory.catalogueVariantMapper()).thenReturn(this::variantResponse);
         when(responseFactory.toImageResponse(image)).thenReturn(imageResponse(image));
         when(responseFactory.deserializeSpecifications(any())).thenReturn(List.of());
 
@@ -86,6 +85,120 @@ class CatalogueListingControllerTest {
                 .andExpect(jsonPath("$.facets.price.minMinor").value(320_000L))
                 .andExpect(jsonPath("$.facets.price.maxMinor").value(590_000L))
                 .andExpect(jsonPath("$.facets.brands[0].count").value(2));
+    }
+
+    @Test
+    void sameVariantMustSatisfySizePriceAndStockFilters() throws Exception {
+        Category category = new Category("КПБ", "", "kpb", null);
+        category.setId(UUID.randomUUID());
+        category.setFullPath("kpb");
+        Brand brand = new Brand("Cozy", "", "cozy");
+        brand.setId(UUID.randomUUID());
+
+        Product matching = product("Евро комплект", "euro-set", brand, category, 300_000L, 0);
+        matching.getVariants().clear();
+        ProductVariant matchingEuro = variant("Евро", 450_000L, 4);
+        ProductVariant matchingCheap = variant("Полуторный", 250_000L, 9);
+        matching.addVariant(matchingEuro);
+        matching.addVariant(matchingCheap);
+
+        Product mismatched = product("Евро разнесённый", "euro-split", brand, category, 0, 0);
+        mismatched.getVariants().clear();
+        ProductVariant expensiveEuro = variant("Евро", 450_000L, 0);
+        ProductVariant cheapInStock = variant("Полуторный", 250_000L, 9);
+        mismatched.addVariant(expensiveEuro);
+        mismatched.addVariant(cheapInStock);
+
+        when(catalogService.getProducts("kpb", null)).thenReturn(List.of(matching, mismatched));
+        when(catalogService.getPrimaryProductImages(any(), any())).thenReturn(java.util.Map.of());
+        when(catalogService.listAllInCategory()).thenReturn(List.of(category));
+        when(catalogService.getBySlug("kpb")).thenReturn(java.util.Optional.of(category));
+        when(responseFactory.catalogueVariantMapper()).thenReturn(this::variantResponse);
+        when(responseFactory.deserializeSpecifications(any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/catalogue/listing")
+                        .param("category", "kpb")
+                        .param("bedSize", "euro")
+                        .param("minPriceMinor", "400000")
+                        .param("maxPriceMinor", "500000")
+                        .param("inStock", "true")
+                        .param("page", "0")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].name").value("Евро комплект"))
+                .andExpect(jsonPath("$.items[0].price.amount").value(450_000L))
+                .andExpect(jsonPath("$.items[0].variants[0].name").value("Евро"))
+                .andExpect(jsonPath("$.totalItems").value(1));
+    }
+
+    @Test
+    void aliasKazanovoUsesKazanovBrandMapping() throws Exception {
+        Category category = new Category("КПБ", "", "kpb", null);
+        category.setId(UUID.randomUUID());
+        category.setFullPath("kpb");
+        Brand kazanov = new Brand("KAZANOV.A", "", "kazanov-a");
+        kazanov.setId(UUID.randomUUID());
+
+        Product matching = product("Сатиновый комплект", "kazanova-set", kazanov, category, 320_000L, 5);
+
+        when(catalogService.getProducts("kpb", null)).thenReturn(List.of(matching));
+        when(catalogService.getPrimaryProductImages(any(), any())).thenReturn(java.util.Map.of());
+        when(catalogService.listAllInCategory()).thenReturn(List.of(category));
+        when(catalogService.getBySlug("kpb")).thenReturn(java.util.Optional.of(category));
+        when(responseFactory.catalogueVariantMapper()).thenReturn(this::variantResponse);
+        when(responseFactory.deserializeSpecifications(any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/catalogue/listing")
+                        .param("category", "kpb")
+                        .param("q", "Казанова")
+                        .param("page", "0")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].name").value("Сатиновый комплект"))
+                .andExpect(jsonPath("$.items[0].badges[0]").value("in_stock"));
+    }
+
+    @Test
+    void recommendedOrderAvoidsConsecutiveSameCollectionForParenthesizedColors() throws Exception {
+        Category category = new Category("КПБ", "", "kpb", null);
+        category.setId(UUID.randomUUID());
+        category.setFullPath("kpb");
+        Brand brand = new Brand("Cozy", "", "cozy");
+        brand.setId(UUID.randomUUID());
+
+        Product first = product("Blamange (жемчуг) ЕВРО", "blamange-zhemchug", brand, category, 320_000L, 7);
+        Product second = product("Blamange (капучино)", "blamange-kapuchino", brand, category, 320_000L, 7);
+        Product third = product("Corsica Village", "corsica-village", brand, category, 320_000L, 7);
+
+        when(catalogService.getProducts("kpb", null)).thenReturn(List.of(first, second, third));
+        when(catalogService.getPrimaryProductImages(any(), any())).thenReturn(java.util.Map.of());
+        when(catalogService.listAllInCategory()).thenReturn(List.of(category));
+        when(catalogService.getBySlug("kpb")).thenReturn(java.util.Optional.of(category));
+        when(responseFactory.catalogueVariantMapper()).thenReturn(this::variantResponse);
+        when(responseFactory.deserializeSpecifications(any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/catalogue/listing")
+                        .param("category", "kpb")
+                        .param("page", "0")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].name").value("Blamange (жемчуг) ЕВРО"))
+                .andExpect(jsonPath("$.items[1].name").value("Corsica Village"))
+                .andExpect(jsonPath("$.items[2].name").value("Blamange (капучино)"));
+    }
+
+    private ProductVariant variant(String name, long amount, int stock) {
+        ProductVariant variant = new ProductVariant(
+                name,
+                name,
+                Money.of(amount, "RUB"),
+                stock
+        );
+        variant.setId(UUID.randomUUID());
+        return variant;
     }
 
     private Product product(

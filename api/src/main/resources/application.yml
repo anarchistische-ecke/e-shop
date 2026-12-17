@@ -115,6 +115,21 @@ media:
     path-prefix: ${MEDIA_DERIVATIVES_PATH_PREFIX:media}
 
 catalogue:
+  # Product ID to a verified photo from its own product gallery.
+  lead-photos:
+    2bf5b61d-e275-4355-8577-0ebdc85e886c: a4bc1ec2-0d6b-4b69-8709-f0f5346e3451  # "Corsica Village" Дымчатая роза жемчуг
+    5bf59234-7ba1-4cfd-91fc-0ca578ea3a20: cacae57b-d907-4fb1-98fc-3e503888dec9  # Blamange (жемчуг) ЕВРО
+    6ecef3fb-5707-4a5b-8b7e-ce07de3dbe93: d24e12ca-203d-4419-913c-7cae7a5f1514  # Одеяла GAGACHI
+    cf74b4c5-54b3-4126-82b3-06a7a3537020: 074523e7-689c-4e0e-955a-7cad24f325cd  # Blamange (капучино)
+    867d3888-6955-4fbf-b98d-1542aa37b5db: 5ac458af-4951-4fc7-a81a-74f98fd0afdb  # CASSETE (жемчуг пепел)- коллекция премиальных подушек от KAZANOV.A.
+    a10aeddc-1152-41ed-a402-07f6776ee5f5: b65ca63f-6743-4d36-aced-81dcd7b478b4  # "Dolce Fiore Cotton" Sweet love
+    389f381b-9e19-4cb6-9097-5a2fbbb61bf2: 4a61330e-7321-43e6-ae46-e294d0bc54b2  # Blamange (латте)
+    b105a606-27b9-4e7e-a3ec-6efca3a27371: 484fcef7-440a-44e9-9496-4d22e813950f  # Blamange (нюдовая пудра)
+    d8cbe04a-80be-4725-b774-01ade8dde42b: a5210360-2e22-4d6b-9bb7-8ca68654a277  # Pano Quattro (бежевый латте) комплект с покрывалом
+    dc816258-84fa-4564-a1bf-2c319710968a: 97c70646-6c21-43b2-9311-1f0a77dd0049  # Primavera Diamond (кремовый кокос) комплект с покрывалом
+    6ef8faf6-1b4a-480a-a4f3-8dfbec1347ee: 646eaf9d-2669-4375-aac0-3ab7b279ceb9  # Primavera Ruffle (ванильный мокко) комплект с покрывалом
+    21f68c7b-c6ce-4aa5-8584-10d6a76eee3b: 08ae3643-c3b4-48f3-adaf-1c5b93c9e3e9  # Soho (бежевый латте) комплект с покрывалом
+    7be94c77-9d52-43fa-bbaa-f1df02e9b887: 0cf524ee-3b90-4bf5-8555-2b29bdb20e06  # Soho (винная орхидея) комплект с покрывалом
   media:
     upload:
       enabled: ${CATALOGUE_MEDIA_UPLOAD_ENABLED:false}

@@ -52,10 +52,11 @@ class PaymentControllerConfigTest {
         assertThat(config).isNotNull();
         assertThat(config.enabled()).isTrue();
         assertThat(config.providerCode()).isEqualTo("YOOKASSA");
-        assertThat(config.methods()).containsExactly("CARD", "SBP");
+        assertThat(config.methodSelection()).isTrue();
+        assertThat(config.methods()).containsExactly("SBP", "CARD", "SBERPAY", "YOOMONEY");
         assertThat(config.fullPrepayment()).isTrue();
         assertThat(config.confirmationMode()).isEqualTo("REDIRECT");
-        assertThat(config.supportsEmbedded()).isFalse();
+        assertThat(config.supportsEmbedded()).isTrue();
         assertThat(config.splitPaymentsEnabled()).isFalse();
         assertThat(config.cashOnDeliveryEnabled()).isFalse();
         assertThat(config.fiscalConfig().id()).isEqualTo(configId);
@@ -65,7 +66,7 @@ class PaymentControllerConfigTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void publicConfigAdvertisesEmbeddedOnlyWhenConfigured() {
+    void embeddedDefaultKeepsOriginalWidgetWithoutCustomMethodChooser() {
         ObjectProvider<DirectusAdminService> directusProvider = mock(ObjectProvider.class);
         PaymentController controller = new PaymentController(
                 mock(PaymentService.class),
@@ -82,5 +83,6 @@ class PaymentControllerConfigTest {
         assertThat(config).isNotNull();
         assertThat(config.confirmationMode()).isEqualTo("EMBEDDED");
         assertThat(config.supportsEmbedded()).isTrue();
+        assertThat(config.methodSelection()).isFalse();
     }
 }

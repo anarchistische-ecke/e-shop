@@ -5,6 +5,7 @@ import com.example.order.domain.Order;
 import com.example.order.domain.OrderItem;
 import com.example.order.repository.OrderRepository;
 import com.example.order.service.OrderService;
+import com.example.payment.domain.CheckoutMethod;
 import com.example.payment.domain.Payment;
 import com.example.payment.domain.PaymentStatus;
 import com.example.payment.repository.PaymentRefundRepository;
@@ -81,6 +82,20 @@ class PaymentServiceManualDeliveryTest {
     @SuppressWarnings("unchecked")
     void createYooKassaPaymentUsesProductTotalAndNoDeliveryReceiptLineForManualDelivery(
             String productName, String variantName, String receiptDescription) {
+        checkPayment(productName, variantName, receiptDescription, null, null);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "SBP,sbp", "CARD,bank_card", "SBERPAY,sberbank", "YOOMONEY,yoo_money"
+    })
+    void sendsOnlyTheSelectedRedirectMethod(CheckoutMethod method, String expected) {
+        checkPayment("Товар", "Размер", null, method, expected);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void checkPayment(String productName, String variantName, String receiptDescription,
+                              CheckoutMethod method, String expected) {
         PaymentRepository paymentRepository = mock(PaymentRepository.class);
         PaymentRefundRepository paymentRefundRepository = mock(PaymentRefundRepository.class);
         SavedPaymentMethodRepository savedPaymentMethodRepository = mock(SavedPaymentMethodRepository.class);
@@ -131,7 +146,9 @@ class PaymentServiceManualDeliveryTest {
         YooKassaClient.CreatePaymentResponse response = new YooKassaClient.CreatePaymentResponse();
         response.id = "pay-test-1";
         response.status = "pending";
-        response.confirmation = YooKassaClient.Confirmation.embedded();
+        response.confirmation = method == null ? YooKassaClient.Confirmation.embedded()
+                : YooKassaClient.Confirmation.redirect("https://example.test/order/public-token");
+        if (method == null) response.confirmation.confirmationToken = "fixture-widget-token";
         when(yooKassaClient.createPayment(any(YooKassaClient.CreatePaymentRequest.class), eq("order-key")))
                 .thenReturn(response);
         when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> {
@@ -145,9 +162,10 @@ class PaymentServiceManualDeliveryTest {
                 "buyer@example.test",
                 "https://example.test/order/public-token",
                 "order-key",
-                false,
+                method != null,
                 null,
-                "EMBEDDED"
+                method == null ? "EMBEDDED" : "REDIRECT",
+                method
         );
 
         org.mockito.ArgumentCaptor<YooKassaClient.CreatePaymentRequest> captor =
@@ -157,17 +175,44 @@ class PaymentServiceManualDeliveryTest {
 
         assertEquals("4200.00", request.amount.value);
         assertEquals("RUB", request.amount.currency);
-        assertEquals("embedded", request.confirmation.type);
+        if (method == null) {
+            assertNull(request.paymentMethodData);
+            assertEquals("embedded", request.confirmation.type);
+            when(paymentRepository.findTopByOrderIdOrderByPaymentDateDesc(orderId)).thenReturn(Optional.of(payment));
+            assertEquals("EMBEDDED", service.getPaymentSummary(orderId).confirmationType());
+            Payment resumed = service.createYooKassaPayment(orderId, "buyer@example.test",
+                    "https://example.test/order/public-token", "retry", false, null, "EMBEDDED", null);
+            assertEquals("fixture-widget-token", resumed.getConfirmationToken());
+            assertEquals(payment.getId(), resumed.getId());
+            verify(yooKassaClient, org.mockito.Mockito.times(1)).createPayment(any(), any());
+        } else {
+            assertEquals("redirect", request.confirmation.type);
+            assertEquals(expected, request.paymentMethodData.type);
+            assertNull(request.paymentMethodData.card);
+            assertEquals(method == CheckoutMethod.CARD ? Boolean.TRUE : null, request.savePaymentMethod);
+            when(paymentRepository.findTopByOrderIdOrderByPaymentDateDesc(orderId)).thenReturn(Optional.of(payment));
+            org.junit.jupiter.api.Assertions.assertSame(payment, service.createYooKassaPayment(
+                    orderId, "buyer@example.test", "https://example.test/order/public-token", "retry",
+                    false, null, "REDIRECT", null));
+        }
         assertEquals("ru_RU", request.confirmation.locale);
         assertEquals(6, request.receipt.taxSystemCode);
         assertEquals(1, request.receipt.items.size());
-        assertEquals(receiptDescription, request.receipt.items.getFirst().description);
+        if (method == null) assertEquals(receiptDescription, request.receipt.items.getFirst().description);
         assertEquals(2, request.receipt.items.getFirst().vatCode);
         assertEquals("full_prepayment", request.receipt.items.getFirst().paymentMode);
         assertEquals("commodity", request.receipt.items.getFirst().paymentSubject);
         assertEquals("+79990000000", request.receipt.customer.phone);
         assertEquals(420000, payment.getAmount().getAmount());
         assertNull(order.getDeliveryAmount());
+
+        for (String status : java.util.List.of("CANCELLED", "SHIPPED", "RECEIVED", "PROCESSING")) {
+            order.setStatus(status);
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                    () -> service.createYooKassaPayment(orderId, "buyer@example.test",
+                            "https://example.test/order/public-token", "retry", false, null, "REDIRECT"));
+        }
+        verify(yooKassaClient, org.mockito.Mockito.times(1)).createPayment(any(), any());
     }
 
     private static Stream<Arguments> receiptDescriptions() {

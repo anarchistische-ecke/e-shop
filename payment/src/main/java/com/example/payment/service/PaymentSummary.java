@@ -12,6 +12,7 @@ public record PaymentSummary(
         String providerPaymentId,
         String method,
         PaymentStatus status,
+        String confirmationType,
         Money amount,
         String receiptRegistration,
         String receiptUrl,

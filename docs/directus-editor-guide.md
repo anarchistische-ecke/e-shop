@@ -72,8 +72,29 @@ For every meaningful image:
 - add a mobile image and its alt text when the crop differs;
 - check the result in Live Preview at desktop and mobile widths.
 
-`Slug` and `Path` are routing identifiers. Do not change them casually. Set
-page robots metadata explicitly when a page must not be indexed.
+`Slug` identifies the entry. `Path` is the exact storefront URL for a new
+editorial page, for example `/info/уход-за-бельём`. Use one published page per
+path. Paths use letters, numbers, hyphens, underscores or `~` in each segment
+and preserve case and any final slash. Existing storefront routes and reserved
+commerce, account, legal, preview and infrastructure paths take priority.
+Built-in pages, such as delivery and payment, use their existing storefront
+routes. For a new editorial page, publish it and check the exact URL. Update
+manual links when you rename a path. Navigation items linked through the page
+relation use its saved path. Set page robots metadata explicitly when a page
+must stay out of search indexes.
+
+For an embedded storefront collection, the optional desktop and mobile
+first-screen images appear above the cards once the collection has at least one
+visible item. Provide descriptive alt text for the image. Collection SEO fields
+remain available in the collection API. Embedded collections use the host page's
+metadata, and the storefront has no standalone collection route.
+
+## Editing a product overlay
+
+The product overlay's `Первый экран` fields form an editorial introduction
+below the product details and above the other editorial blocks. Use the
+product's catalogue photos for its gallery and `SEO-изображение` for the
+image shown in link previews.
 
 ## Running a campaign
 

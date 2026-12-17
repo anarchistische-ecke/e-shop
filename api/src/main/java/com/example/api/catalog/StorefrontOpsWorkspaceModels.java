@@ -106,7 +106,8 @@ public final class StorefrontOpsWorkspaceModels {
             List<ProductSummary> items,
             List<BrandOption> brandOptions,
             List<CategoryOption> categoryOptions,
-            boolean overlayReadFailed
+            boolean overlayReadFailed,
+            int total
     ) {
     }
 
@@ -150,7 +151,8 @@ public final class StorefrontOpsWorkspaceModels {
     public record CategoryWorkspaceList(
             List<CategorySummary> items,
             List<CategoryOption> parentOptions,
-            boolean overlayReadFailed
+            boolean overlayReadFailed,
+            int total
     ) {
     }
 

@@ -3,7 +3,6 @@ package com.example.api.notification;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -19,11 +18,11 @@ public class NotificationService {
     private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
-    private final NotificationOutboxRepository outboxRepository;
+    private final NotificationOutboxWriter outboxWriter;
     private final ObjectMapper objectMapper;
 
-    public NotificationService(NotificationOutboxRepository outboxRepository, ObjectMapper objectMapper) {
-        this.outboxRepository = outboxRepository;
+    public NotificationService(NotificationOutboxWriter outboxWriter, ObjectMapper objectMapper) {
+        this.outboxWriter = outboxWriter;
         this.objectMapper = objectMapper;
     }
 
@@ -37,6 +36,36 @@ public class NotificationService {
                                UUID aggregateId,
                                String recipient,
                                Object payload) {
+        NotificationOutbox outbox = prepare(type, eventKey, aggregateType, aggregateId, recipient, payload);
+
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    enqueuePreparedSafely(outbox);
+                }
+            });
+            return true;
+        }
+        return enqueuePreparedSafely(outbox);
+    }
+
+    public boolean enqueueOnceInCurrentTransaction(NotificationType type,
+                                                    String eventKey,
+                                                    String aggregateType,
+                                                    UUID aggregateId,
+                                                    String recipient,
+                                                    Object payload) {
+        return outboxWriter.persistInCurrentTransaction(
+                prepare(type, eventKey, aggregateType, aggregateId, recipient, payload));
+    }
+
+    private NotificationOutbox prepare(NotificationType type,
+                                       String eventKey,
+                                       String aggregateType,
+                                       UUID aggregateId,
+                                       String recipient,
+                                       Object payload) {
         if (type == null || !StringUtils.hasText(eventKey)) {
             throw new IllegalArgumentException("Notification type and event key are required");
         }
@@ -53,35 +82,14 @@ public class NotificationService {
             outbox.setLastError("Missing or invalid recipient");
         }
 
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    enqueuePreparedSafely(outbox);
-                }
-            });
-            return true;
-        }
-        return enqueuePreparedSafely(outbox);
+        return outbox;
     }
 
     private boolean enqueuePreparedSafely(NotificationOutbox outbox) {
         try {
-            return enqueuePrepared(outbox);
+            return outboxWriter.persistIndependently(outbox);
         } catch (RuntimeException ex) {
             log.warn("Failed to enqueue notification {} for event key {}", outbox.getType(), outbox.getEventKey(), ex);
-            return false;
-        }
-    }
-
-    private boolean enqueuePrepared(NotificationOutbox outbox) {
-        if (outboxRepository.existsByEventKey(outbox.getEventKey())) {
-            return false;
-        }
-        try {
-            outboxRepository.saveAndFlush(outbox);
-            return outbox.getStatus() != NotificationOutboxStatus.SKIPPED;
-        } catch (DataIntegrityViolationException ex) {
             return false;
         }
     }
