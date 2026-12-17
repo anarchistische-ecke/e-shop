@@ -122,6 +122,9 @@ public class PaymentService {
         if (isOrderPaid(order)) {
             throw new IllegalStateException("Order already paid");
         }
+        if (isCancelledStatus(order.getStatus()) && !isPromoOrder(order)) {
+            throw new IllegalStateException("Cancelled order cannot be paid; start a new checkout");
+        }
         boolean promo = isPromoOrder(order);
         if (promo && (isCancelledStatus(order.getStatus()) || !order.isPromoCodeHoldActive())) {
             throw new IllegalStateException("Promo code reservation is not active; start a new checkout");
@@ -936,9 +939,7 @@ public class PaymentService {
 
     private void syncOrderWithPayment(Order order, Payment payment, PaymentStatus status, boolean providerConfirmed) {
         boolean promo = isPromoOrder(order);
-        boolean paidOrFulfilled = promo && order.getStatus() != null
-                && PAID_OR_FULFILLED_ORDER_STATUSES.contains(order.getStatus().toUpperCase(Locale.ROOT));
-        boolean paid = isOrderPaid(order) || paidOrFulfilled;
+        boolean paid = isOrderPaid(order);
         if (promo && (status == PaymentStatus.CANCELLED || status == PaymentStatus.FAILED)) {
             if (!providerConfirmed || status != PaymentStatus.CANCELLED || order.isPromoCodeRedemptionRecorded()) {
                 return;
@@ -1018,7 +1019,8 @@ public class PaymentService {
     }
 
     private boolean isOrderPaid(Order order) {
-        return order != null && "PAID".equalsIgnoreCase(order.getStatus());
+        return order != null && order.getStatus() != null
+                && PAID_OR_FULFILLED_ORDER_STATUSES.contains(order.getStatus().toUpperCase(Locale.ROOT));
     }
 
     private boolean isOrderRefunded(Order order) {

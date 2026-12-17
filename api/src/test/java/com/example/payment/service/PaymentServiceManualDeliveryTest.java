@@ -168,6 +168,14 @@ class PaymentServiceManualDeliveryTest {
         assertEquals("+79990000000", request.receipt.customer.phone);
         assertEquals(420000, payment.getAmount().getAmount());
         assertNull(order.getDeliveryAmount());
+
+        for (String status : java.util.List.of("CANCELLED", "SHIPPED", "RECEIVED", "PROCESSING")) {
+            order.setStatus(status);
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                    () -> service.createYooKassaPayment(orderId, "buyer@example.test",
+                            "https://example.test/order/public-token", "retry", false, null, "REDIRECT"));
+        }
+        verify(yooKassaClient, org.mockito.Mockito.times(1)).createPayment(any(), any());
     }
 
     private static Stream<Arguments> receiptDescriptions() {

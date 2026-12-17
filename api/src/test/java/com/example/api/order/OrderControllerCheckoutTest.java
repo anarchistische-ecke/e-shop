@@ -48,6 +48,22 @@ import static org.mockito.Mockito.when;
 class OrderControllerCheckoutTest {
 
     @Test
+    void checkoutNormalizesLocalNumbersAndValidatesOptionalPostalCode() {
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            for (String input : java.util.List.of("9991234567", "+7 999 123-45-67", "8 (999) 123-45-67")) {
+                var request = new OrderController.CheckoutRequest(UUID.randomUUID(), "buyer@example.test",
+                        "Customer", input, "Москва, пункт выдачи", null, null, null, null, null, null,
+                        new OrderController.AddressPartsRequest("", "Москва", "Пункт выдачи", ""), null);
+                assertThat(request.phone()).isEqualTo("+79991234567");
+                assertThat(validator.validate(request)).isEmpty();
+            }
+            assertThat(validator.validateValue(OrderController.CheckoutRequest.class, "phone", "1")).isNotEmpty();
+            assertThat(validator.validateValue(OrderController.AddressPartsRequest.class, "postalCode", "555")).isNotEmpty();
+        }
+    }
+
+    @Test
     void checkoutAcceptsIdempotencyKeyFromBodyWhenHeaderIsAbsent() {
         OrderService orderService = mock(OrderService.class);
         CustomerService customerService = mock(CustomerService.class);

@@ -595,7 +595,9 @@ public class OrderController {
             @NotNull UUID cartId,
             @Email @NotBlank String receiptEmail,
             @NotBlank String customerName,
-            @NotBlank String phone,
+            @NotBlank @jakarta.validation.constraints.Pattern(
+                    regexp = "\\+(?:7[0-9]{10}|[1-689][0-9]{7,14})",
+                    message = "Проверьте номер телефона, например +7 900 123-45-67.") String phone,
             @NotBlank String homeAddress,
             String returnUrl,
             String orderPageUrl,
@@ -603,14 +605,27 @@ public class OrderController {
             Boolean savePaymentMethod,
             AnalyticsAttributionRequest analyticsAttribution,
             String accountRedirectUrl,
-            AddressPartsRequest addressParts,
+            @Valid AddressPartsRequest addressParts,
             String idempotencyKey
-    ) {}
+    ) {
+        public CheckoutRequest {
+            if (phone != null) {
+                String compact = phone.replaceAll("[\\s\\u00a0()\\-]", "");
+                if (compact.matches("[0-9]{10}")) {
+                    phone = "+7" + compact;
+                } else if (compact.matches("[78][0-9]{10}")) {
+                    phone = "+7" + compact.substring(1);
+                } else {
+                    phone = compact;
+                }
+            }
+        }
+    }
 
     public record AddressPartsRequest(
-            String postalCode,
-            String city,
-            String street,
+            @jakarta.validation.constraints.Pattern(regexp = "(?:[0-9]{6})?", message = "Индекс должен содержать 6 цифр.") String postalCode,
+            @NotBlank(message = "Укажите город.") String city,
+            @NotBlank(message = "Укажите адрес или пункт выдачи.") String street,
             String address2
     ) {}
 

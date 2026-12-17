@@ -24,7 +24,7 @@ import java.util.Locale;
 public class EmailService {
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
     private static final String MANAGER_DELIVERY_NOTICE =
-            "Финальную стоимость и варианты доставки согласует менеджер после оформления заказа.";
+            "Менеджер уточнит способ получения и сроки доставки после оформления заказа.";
     private static final String PAID_MANAGER_CONTACT_NOTICE =
             "Наш менеджер свяжется с вами в ближайшее время.";
 

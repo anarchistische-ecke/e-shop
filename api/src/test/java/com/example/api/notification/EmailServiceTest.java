@@ -42,7 +42,7 @@ class EmailServiceTest {
         ));
 
         verify(mailSender).send(message);
-        assertTrue(messageBody(message).contains("Финальную стоимость и варианты доставки согласует менеджер после оформления заказа."));
+        assertTrue(messageBody(message).contains("Менеджер уточнит способ получения и сроки доставки после оформления заказа."));
         assertTrue(messageBody(message).contains("Иван Петров"));
         assertTrue(messageBody(message).contains("+79990000000"));
         assertTrue(messageBody(message).contains("Москва, Тестовая улица, 1"));
@@ -69,7 +69,7 @@ class EmailServiceTest {
         verify(mailSender).send(message);
         String body = messageBody(message);
         assertTrue(body.contains("Наш менеджер свяжется с вами в ближайшее время."));
-        assertTrue(body.contains("Финальную стоимость и варианты доставки согласует менеджер после оформления заказа."));
+        assertTrue(body.contains("Менеджер уточнит способ получения и сроки доставки после оформления заказа."));
     }
 
     @Test
