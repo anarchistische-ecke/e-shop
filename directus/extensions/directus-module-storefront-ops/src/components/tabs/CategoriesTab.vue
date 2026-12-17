@@ -9,17 +9,21 @@
       <div class="pane-header">
         <div>
           <h2>Категории</h2>
-          <p>{{ categoryState.items.length }} узлов</p>
+          <p>{{ categoryState.total }} узлов</p>
         </div>
         <button class="button button-primary" type="button" @click="startCreateCategory">
           Новая категория
         </button>
       </div>
 
-      <label class="search-field">
-        <span>Поиск</span>
-        <input v-model.trim="categoryState.query" type="search" placeholder="Название, слаг, путь" />
-      </label>
+      <CatalogueSearch
+        tab="categories"
+        :state="categoryState"
+        :busy="loading.categories"
+        :search="searchCatalogue"
+        :change-page="changeCataloguePage"
+        placeholder="Название, слаг, путь"
+      />
 
       <p v-if="categoryState.overlayReadFailed" class="inline-note">
         Оверлеи категорий сейчас не читаются, но дерево каталога можно править.
@@ -287,6 +291,7 @@
 </template>
 
 <script setup>
+import CatalogueSearch from '../CatalogueSearch.vue';
 import StorefrontOpsTabShell from '../StorefrontOpsTabShell.vue';
 import { STOREFRONT_OPS_TAB_PROP_KEYS } from '../../storefront-ops-tab-props.js';
 

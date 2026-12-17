@@ -9,17 +9,21 @@
       <div class="pane-header">
         <div>
           <h2>Товары</h2>
-          <p>{{ productState.items.length }} позиций</p>
+          <p>{{ productState.total }} позиций</p>
         </div>
         <button class="button button-primary" type="button" @click="startCreateProduct">
           Новый товар
         </button>
       </div>
 
-      <label class="search-field">
-        <span>Поиск</span>
-        <input v-model.trim="productState.query" type="search" placeholder="Название, слаг, бренд" />
-      </label>
+      <CatalogueSearch
+        tab="products"
+        :state="productState"
+        :busy="loading.products"
+        :search="searchCatalogue"
+        :change-page="changeCataloguePage"
+        placeholder="Название, слаг, бренд"
+      />
 
       <p v-if="productState.overlayReadFailed" class="inline-note">
         Статусы витринных оверлеев временно недоступны. Каталогом всё ещё можно управлять.
@@ -549,6 +553,7 @@
 </template>
 
 <script setup>
+import CatalogueSearch from '../CatalogueSearch.vue';
 import StorefrontOpsTabShell from '../StorefrontOpsTabShell.vue';
 import { STOREFRONT_OPS_TAB_PROP_KEYS } from '../../storefront-ops-tab-props.js';
 

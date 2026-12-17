@@ -59,6 +59,9 @@ jobs:
       - name: Verify committed Directus runtime extensions are up to date
         run: bash ./scripts/directus-extensions-build.sh --check
 
+      - name: Run Directus extension regression tests
+        run: node --test directus/extensions/*/test/*.test.mjs
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:

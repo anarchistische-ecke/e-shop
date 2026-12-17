@@ -126,11 +126,11 @@ test('Manager claims and updates an order, then Admin archives and restores it',
       has: page.locator('summary').filter({ hasText: 'Фильтры' }),
     });
     await filters.locator('summary').click();
-    await filters.getByLabel('Статус', { exact: true }).fill('PAID');
+    await filters.getByLabel('Оплачен', { exact: true }).check();
     await filters.getByRole('button', { name: 'Применить фильтры', exact: true }).click();
     await expect(managerCard).toHaveCount(0);
     await page.getByRole('button', { name: 'Сбросить фильтры', exact: true }).click();
-    await expect(filters.getByLabel('Статус', { exact: true })).toHaveValue('');
+    await expect(filters.getByLabel('Оплачен', { exact: true })).not.toBeChecked();
     await expect(managerCard).toBeVisible();
 
     await write(page, 'POST', '/claim', claim);
@@ -173,14 +173,18 @@ test('Manager claims and updates an order, then Admin archives and restores it',
         has: adminPage.locator('summary').filter({ hasText: 'Фильтры' }),
       });
       await filters.locator('summary').click();
-      const archiveFilter = filters.getByRole('combobox');
+      const archiveFilter = filters.getByRole('combobox', { name: 'Архив' });
       await expect(archiveFilter).toHaveValue('all');
+      const applyArchive = async value => {
+        await archiveFilter.selectOption(value);
+        await filters.getByRole('button', { name: 'Применить фильтры' }).click();
+      };
       await Promise.all([
         adminPage.waitForResponse((response) => {
           const url = new URL(response.url());
           return url.origin === DIRECTUS && url.pathname === ORDERS && url.searchParams.get('archived') === 'active';
         }, { timeout: 10_000 }),
-        archiveFilter.selectOption('active'),
+        applyArchive('active'),
       ]);
       await expect(adminCard).toBeVisible();
 
@@ -193,12 +197,13 @@ test('Manager claims and updates an order, then Admin archives and restores it',
         adminPage.off('dialog', acceptArchive);
       }
       await expect(adminCard).toHaveCount(0);
-      await expect(adminPage.getByRole('button', { name: 'Сохранить статус', exact: true })).toBeDisabled();
+      await expect(adminPage.getByRole('button', { name: 'Сохранить статус', exact: true })).toHaveCount(0);
       expect((await detail()).order).toMatchObject({ archiveReason: reason });
       const archivedForManager = await request.get(`${DIRECTUS}${path}`, { headers: manager, maxRedirects: 0 });
       expect(archivedForManager.status(), 'Archived orders are hidden from Manager').toBe(403);
 
-      await archiveFilter.selectOption('archived');
+      await filters.locator('summary').click();
+      await applyArchive('archived');
       await expect(adminCard.getByText('В архиве', { exact: true })).toBeVisible();
       await write(adminPage, 'POST', '/restore', adminPage.getByRole('button', { name: 'Восстановить', exact: true }));
       await expect(adminCard).toHaveCount(0);
@@ -405,7 +410,11 @@ test.describe('iPhone WebKit Order Workspace', () => {
         await searchPhoneOrders(adminPage, receiptEmail);
         await list(adminPage).locator('summary').filter({ hasText: 'Фильтры' }).tap();
         const archiveFilter = list(adminPage).getByRole('combobox', { name: 'Архив' });
-        await mobileAction(adminPage, 'GET', ORDERS, () => archiveFilter.selectOption('active'), { archived: 'active' });
+        const applyArchive = async value => {
+          await archiveFilter.selectOption(value);
+          await list(adminPage).getByRole('button', { name: 'Применить фильтры' }).tap();
+        };
+        await mobileAction(adminPage, 'GET', ORDERS, () => applyArchive('active'), { archived: 'active' });
         await mobileAction(adminPage, 'GET', path, () => card(adminPage).tap());
         await expect(detail(adminPage).getByText('Заказ ожидает создания платёжной сессии.', { exact: true })).toBeVisible();
         await expect(detail(adminPage).getByRole('link', { name: 'Открыть чек', exact: true })).toHaveCount(0);
@@ -418,11 +427,12 @@ test.describe('iPhone WebKit Order Workspace', () => {
         } finally {
           adminPage.off('dialog', confirmArchive);
         }
-        await expect(adminPage.getByRole('button', { name: 'Сохранить статус', exact: true })).toBeDisabled();
+        await expect(adminPage.getByRole('button', { name: 'Сохранить статус', exact: true })).toHaveCount(0);
         await backToList(adminPage);
         await expect(card(adminPage)).toHaveCount(0);
+        await list(adminPage).locator('summary').filter({ hasText: 'Фильтры' }).tap();
         await mobileAction(adminPage, 'GET', ORDERS,
-          () => archiveFilter.selectOption('archived'), { archived: 'archived' });
+          () => applyArchive('archived'), { archived: 'archived' });
         await expect(card(adminPage).getByText('В архиве', { exact: true })).toBeVisible();
         await mobileAction(adminPage, 'GET', path, () => card(adminPage).tap());
         await expect(detail(adminPage).getByText(`Заказ в архиве: ${reason}.`, { exact: false })).toBeVisible();

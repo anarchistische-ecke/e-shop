@@ -24,6 +24,8 @@ import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -71,6 +73,31 @@ class StorefrontOpsWorkspaceControllerTest {
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+    }
+
+    @Test
+    void searchesEntireCatalogueBeforePagingAndReturnsMatchingTotals() throws Exception {
+        Product last = new Product("Zebra", "stripes", "zebra");
+        Product first = new Product("Aster", "flowers", "aster");
+        when(catalogService.getAllProducts()).thenReturn(List.of(last, first));
+        String path = "/internal/directus/catalogue/workspace/products";
+        mockMvc.perform(get(path).param("limit", "1").param("offset", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.items.length()").value(1));
+        mockMvc.perform(get(path).param("limit", "1").param("q", "zebra"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+        verify(workspaceFactory, times(2)).toProductSummary(last, null);
+    }
+
+    @Test
+    void categoriesSupportOffsetAndTotal() throws Exception {
+        Category first = new Category("A", "First", "a", null);
+        Category second = new Category("B", "Second", "b", null);
+        when(catalogService.listAllInCategory()).thenReturn(List.of(first, second));
+        mockMvc.perform(get("/internal/directus/catalogue/workspace/categories").param("limit", "1").param("offset", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.items.length()").value(1));
+        verify(workspaceFactory).toCategorySummary(second, null);
     }
 
     @Test

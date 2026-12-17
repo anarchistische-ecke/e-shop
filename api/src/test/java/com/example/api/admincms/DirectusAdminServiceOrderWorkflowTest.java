@@ -445,6 +445,126 @@ class DirectusAdminServiceOrderWorkflowTest {
     }
 
     @Test
+    void searchOrders_acceptsCommaSeparatedStatusesIncludingRussianAliasesAndCompletedAlias() {
+        Order paid = order(UUID.randomUUID(), "PAID", null, null, null);
+        Order waitingPayment = order(UUID.randomUUID(), "PENDING", null, null, null);
+        Order received = order(UUID.randomUUID(), "RECEIVED", null, null, null);
+        Order cancelled = order(UUID.randomUUID(), "CANCELLED", null, null, null);
+        DirectusBridgeSecurity.DirectusBridgePrincipal admin = adminPrincipal();
+
+        when(orderRepository.findAllByOrderByOrderDateDesc())
+                .thenReturn(List.of(paid, waitingPayment, received, cancelled));
+        when(roleGuard.isAdmin(admin)).thenReturn(true);
+
+        DirectusAdminModels.OrderSearchResponse all = service.searchOrders(
+                "Оплачен, Ожидает оплаты, COMPLETED", null, null, null, null, "all", admin);
+        assertThat(all.items())
+                .extracting(DirectusAdminModels.OrderSummary::id)
+                .containsExactly(paid.getId(), waitingPayment.getId(), received.getId());
+    }
+
+    @Test
+    void searchOrders_managerUnassignedAliasMatchesOnlyOrdersWithoutManager() {
+        Order noManager = order(UUID.randomUUID(), "PENDING", null, null, null);
+        Order directusIdOnly = order(UUID.randomUUID(), "PENDING", null, "directus-user-1", null);
+        Order assigned = order(UUID.randomUUID(), "PENDING", "manager-user-1", null, "manager@example.test");
+        DirectusBridgeSecurity.DirectusBridgePrincipal admin = adminPrincipal();
+
+        when(orderRepository.findAllByOrderByOrderDateDesc()).thenReturn(List.of(noManager, directusIdOnly, assigned));
+        when(roleGuard.isAdmin(admin)).thenReturn(true);
+
+        DirectusAdminModels.OrderSearchResponse response = service.searchOrders(
+                null, "Не назначен", null, null, null, "all", admin);
+        assertThat(response.items())
+                .extracting(DirectusAdminModels.OrderSummary::id)
+                .containsExactly(noManager.getId());
+
+        DirectusAdminModels.OrderSearchResponse aliasResponse = service.searchOrders(
+                null, "__unassigned__", null, null, null, "all", admin);
+        assertThat(aliasResponse.items())
+                .extracting(DirectusAdminModels.OrderSummary::id)
+                .containsExactly(noManager.getId());
+    }
+
+    @Test
+    void searchOrders_managerMineAndEmailSubstringFilters() {
+        Order mine = order(UUID.randomUUID(), "PENDING", "manager-user-1", "admin-user-1", "manager@example.test");
+        Order colleague = order(UUID.randomUUID(), "PENDING", "manager-user-2", null, "colleague@example.test");
+        Order sameEmailSubstring = order(UUID.randomUUID(), "PENDING", "manager-user-3", null, "sub.manager@example.test");
+        DirectusBridgeSecurity.DirectusBridgePrincipal admin = adminPrincipal();
+
+        when(orderRepository.findAllByOrderByOrderDateDesc()).thenReturn(List.of(mine, colleague, sameEmailSubstring));
+        when(roleGuard.isAdmin(admin)).thenReturn(true);
+
+        DirectusAdminModels.OrderSearchResponse mineResponse = service.searchOrders(
+                null, "__mine__", null, null, null, "all", admin);
+        assertThat(mineResponse.items())
+                .extracting(DirectusAdminModels.OrderSummary::id)
+                .containsExactly(mine.getId());
+
+        DirectusAdminModels.OrderSearchResponse emailResponse = service.searchOrders(
+                null, "manager@example.test", null, null, null, "all", admin);
+        assertThat(emailResponse.items())
+                .extracting(DirectusAdminModels.OrderSummary::id)
+                .containsExactly(mine.getId(), sameEmailSubstring.getId());
+    }
+
+    @Test
+    void searchOrders_exactManagerIdPrefixMustNotMatchLongerId() {
+        Order exact = order(UUID.randomUUID(), "PENDING", null, "abc", null);
+        Order longer = order(UUID.randomUUID(), "PENDING", null, "abcd", null);
+        DirectusBridgeSecurity.DirectusBridgePrincipal admin = adminPrincipal();
+
+        when(orderRepository.findAllByOrderByOrderDateDesc()).thenReturn(List.of(exact, longer));
+        when(roleGuard.isAdmin(admin)).thenReturn(true);
+
+        DirectusAdminModels.OrderSearchResponse response = service.searchOrders(
+                null, "id:abc", null, null, null, "all", admin);
+        assertThat(response.items())
+                .extracting(DirectusAdminModels.OrderSummary::id)
+                .containsExactly(exact.getId());
+    }
+
+    @Test
+    void searchOrders_combinesStatusManagerActiveAndDateRangeFilters() {
+        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime from = now.minusDays(5);
+        OffsetDateTime to = now.plusDays(1);
+
+        Order match = order(UUID.randomUUID(), "PAID", "manager-user-1", null, "manager@example.test");
+        match.setOrderDate(now.minusDays(1));
+        Order wrongStatus = order(UUID.randomUUID(), "PENDING", "manager-user-1", null, "manager@example.test");
+        wrongStatus.setOrderDate(now.minusDays(1));
+        Order wrongManager = order(UUID.randomUUID(), "PAID", "manager-user-2", null, "other@example.test");
+        wrongManager.setOrderDate(now.minusDays(1));
+        Order outOfRange = order(UUID.randomUUID(), "PAID", "manager-user-1", null, "manager@example.test");
+        outOfRange.setOrderDate(now.minusDays(30));
+        Order archived = order(UUID.randomUUID(), "PAID", "manager-user-1", null, "manager@example.test");
+        archived.setOrderDate(now.minusDays(1));
+        archived.setArchivedAt(now);
+
+        DirectusBridgeSecurity.DirectusBridgePrincipal admin = adminPrincipal();
+        when(orderRepository.findAllByOrderByOrderDateDesc())
+                .thenReturn(List.of(match, wrongStatus, wrongManager, outOfRange, archived));
+        when(roleGuard.isAdmin(admin)).thenReturn(true);
+
+        DirectusAdminModels.OrderSearchResponse response = service.searchOrders(
+                "PAID", "manager-user-1", from, to, "customer@example.test", "active", admin);
+        assertThat(response.items())
+                .extracting(DirectusAdminModels.OrderSummary::id)
+                .containsExactly(match.getId());
+    }
+
+    @Test
+    void searchOrders_reversedDateRangeThrowsIllegalArgument() {
+        OffsetDateTime now = OffsetDateTime.now();
+        DirectusBridgeSecurity.DirectusBridgePrincipal admin = adminPrincipal();
+        assertThatThrownBy(() -> service.searchOrders(
+                null, null, now, now.minusDays(1), null, "all", admin))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void searchOrders_adminCanSeeArchivedButManagerCannot() {
         Order active = order(UUID.randomUUID(), "PENDING", null, null, null);
         Order archived = order(UUID.randomUUID(), "PAID", null, null, null);

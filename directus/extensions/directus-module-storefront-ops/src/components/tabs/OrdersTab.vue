@@ -6,60 +6,13 @@
     :close-active-detail="closeActiveDetail"
   >
     <template #list>
-      <div class="pane-header">
-        <div>
-          <h2>Заказы</h2>
-          <p>Записей: {{ orderState.items.length }}</p>
-        </div>
-      </div>
-
-      <form class="order-search" @submit.prevent="loadOrders({ notify: true })">
-        <label class="search-field">
-          <span>Поиск заказов</span>
-          <input v-model.trim="orderState.query" type="search" placeholder="ID, email или токен заказа" />
-        </label>
-        <button class="button button-secondary" type="submit" :disabled="isTabLoading('orders')">
-          Найти
-        </button>
-      </form>
-
-      <details class="order-disclosure">
-        <summary>
-          Фильтры
-          <span v-if="orderState.status || orderState.manager || orderState.from || orderState.to || orderState.archived !== 'all'">
-            · заданы
-          </span>
-        </summary>
-        <form class="form-grid" @submit.prevent="loadOrders({ notify: true })">
-          <label class="ops-field">
-            <span>Статус</span>
-            <input v-model.trim="orderState.status" type="text" placeholder="PENDING, PAID" />
-          </label>
-          <label class="ops-field">
-            <span>Менеджер</span>
-            <input v-model.trim="orderState.manager" type="text" />
-          </label>
-          <label v-if="roleKind === 'admin'" class="ops-field">
-            <span>Архив</span>
-            <select v-model="orderState.archived" @change="loadOrders">
-              <option value="all">Все заказы</option>
-              <option value="active">Только активные</option>
-              <option value="archived">Только архив</option>
-            </select>
-          </label>
-          <label class="ops-field">
-            <span>Дата заказа с</span>
-            <input v-model="orderState.from" type="datetime-local" />
-          </label>
-          <label class="ops-field">
-            <span>Дата заказа по</span>
-            <input v-model="orderState.to" type="datetime-local" />
-          </label>
-          <button class="button button-secondary" type="submit" :disabled="isTabLoading('orders')">
-            Применить фильтры
-          </button>
-        </form>
-      </details>
+      <OrderFilters
+        :state="orderState"
+        :admin="roleKind === 'admin'"
+        :loading="loading.orders"
+        :apply="loadOrders"
+        :reset="resetOrderFiltersForSelected"
+      />
 
       <div v-if="isTabLoading('orders')" class="empty-state">
         <strong>Загружаю заказы</strong>
@@ -73,7 +26,8 @@
           v-for="order in orderState.items"
           :key="order.id"
           type="button"
-          class="list-card"
+          class="list-card order-row"
+          :aria-pressed="orderState.selectedId === order.id"
           :class="{ active: orderState.selectedId === order.id }"
           @click="selectOrder(order.id)"
         >
@@ -83,9 +37,11 @@
               {{ isOrderArchived(order) ? 'В архиве' : orderStatusLabel(order.status) }}
             </span>
           </div>
-          <p class="list-card-slug">{{ order.id }}</p>
+
           <div class="list-card-meta">
-            <span>{{ formatMoney(order.totalAmount) }}</span>
+            <strong>{{ formatMoney(order.totalAmount) }}</strong>
+            <span :title="order.id" aria-hidden="true">№ {{ order.id.slice(0, 8) }}</span>
+            <span class="order-full-id">ID {{ order.id }}</span>
             <span>{{ orderManagerLabel(order) }}</span>
             <span>{{ formatDateTime(order.orderDate) }}</span>
             <span v-if="isOrderArchived(order)">Архив {{ formatDateTime(order.archivedAt) }}</span>
@@ -123,12 +79,12 @@
         <strong>Выберите заказ</strong>
         <span>Откройте заказ из списка, чтобы увидеть состав, историю и действия.</span>
       </div>
-      <section v-else class="detail-card">
+      <section v-else class="detail-card order-detail">
         <header class="detail-header">
           <div>
-            <p class="detail-kicker">Заказы</p>
+            <p class="detail-kicker">Заказ от {{ formatDateTime(orderState.detail.order.orderDate) }}</p>
             <h2>{{ orderState.detail.order.receiptEmail || orderState.detail.order.id }}</h2>
-            <p class="detail-subtitle">{{ orderState.detail.order.id }}</p>
+            <details class="order-id"><summary>№ {{ orderState.detail.order.id.slice(0, 8) }} · Полный ID</summary><p class="detail-subtitle">{{ orderState.detail.order.id }}</p></details>
           </div>
           <div class="detail-header-actions">
             <button
@@ -202,7 +158,7 @@
             </article>
           </div>
 
-          <section class="section-block">
+          <section v-if="!isOrderArchived(orderState.detail.order)" class="section-block">
           <div class="section-head">
             <div>
               <h3>Статус</h3>
@@ -472,6 +428,7 @@
 </template>
 
 <script setup>
+import OrderFilters from '../OrderFilters.vue';
 import StorefrontOpsTabShell from '../StorefrontOpsTabShell.vue';
 import { STOREFRONT_OPS_TAB_PROP_KEYS } from '../../storefront-ops-tab-props.js';
 
@@ -479,11 +436,56 @@ defineProps(STOREFRONT_OPS_TAB_PROP_KEYS);
 </script>
 
 <style scoped>
-.order-search {
-  align-items: end;
-  display: grid;
-  gap: 8px;
-  grid-template-columns: minmax(0, 1fr) auto;
+.order-full-id {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.storefront-ops .order-detail .definition-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.storefront-ops .order-detail .definition-list dd {
+  color: var(--theme--foreground);
+}
+
+.storefront-ops .order-detail select {
+  appearance: auto;
+}
+
+.order-id summary {
+  cursor: pointer;
+  padding-block: 5px;
+  color: var(--theme--foreground-normal);
+  font-size: 13px;
+}
+
+.storefront-ops .order-row {
+  gap: 4px;
+  padding: 10px;
+  border-radius: 8px;
+}
+
+.storefront-ops .order-detail .section-block,
+.storefront-ops .order-detail .metric-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+.storefront-ops .order-detail .section-block {
+  border-top: 1px solid var(--theme--border-color);
+  padding-block: 16px 4px;
+}
+
+.storefront-ops .order-detail .metrics-row {
+  gap: 14px;
 }
 
 .order-disclosure > summary {

@@ -79,6 +79,7 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -301,15 +302,21 @@ public class DirectusAdminService {
                                             String query,
                                             String archived,
                                             DirectusBridgeSecurity.DirectusBridgePrincipal principal) {
-        String normalizedStatus = normalize(status);
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new IllegalArgumentException("Начало периода позже его окончания.");
+        }
+        Set<String> statuses = Arrays.stream(Objects.toString(status, "").split(","))
+                .filter(StringUtils::hasText)
+                .map(this::filterStatus)
+                .collect(Collectors.toSet());
         String normalizedManager = normalize(manager);
         String normalizedQuery = normalize(query);
         String archiveMode = resolveArchiveMode(archived, principal);
         List<DirectusAdminModels.OrderSummary> items = orderRepository.findAllByOrderByOrderDateDesc().stream()
                 .filter(order -> canReadOrder(order, principal))
                 .filter(order -> archiveModeMatches(order, archiveMode))
-                .filter(order -> !StringUtils.hasText(normalizedStatus) || statusMatches(order.getStatus(), normalizedStatus))
-                .filter(order -> !StringUtils.hasText(normalizedManager) || matchesManager(order, normalizedManager))
+                .filter(order -> statuses.isEmpty() || statuses.contains(normalizeStatusAlias(order.getStatus())))
+                .filter(order -> !StringUtils.hasText(normalizedManager) || matchesOrderManager(order, normalizedManager, principal))
                 .filter(order -> from == null || (order.getOrderDate() != null && !order.getOrderDate().isBefore(from)))
                 .filter(order -> to == null || (order.getOrderDate() != null && !order.getOrderDate().isAfter(to)))
                 .filter(order -> !StringUtils.hasText(normalizedQuery)
@@ -867,10 +874,29 @@ public class DirectusAdminService {
         return "COMPLETED".equals(normalized) ? "RECEIVED" : normalized;
     }
 
-    private boolean statusMatches(String actual, String requested) {
-        String normalizedActual = normalizeStatusAlias(actual);
-        String normalizedRequested = normalizeStatusAlias(requested);
-        return StringUtils.hasText(normalizedRequested) && normalizedActual.equals(normalizedRequested);
+    private String filterStatus(String value) {
+        return switch (normalizeStatusAlias(value)) {
+            case "ОЖИДАЕТ ОПЛАТЫ" -> "PENDING";
+            case "ОПЛАЧЕН" -> "PAID";
+            case "В ОБРАБОТКЕ" -> "PROCESSING";
+            case "ГОТОВ К ВЫДАЧЕ" -> "READY_FOR_PICKUP";
+            case "ОТГРУЖЕН" -> "SHIPPED";
+            case "ДОСТАВЛЕН" -> "DELIVERED";
+            case "ПОЛУЧЕН" -> "RECEIVED";
+            case "ОТМЕНЕН", "ОТМЕНЁН" -> "CANCELLED";
+            case "ВОЗВРАЩЕН", "ВОЗВРАЩЁН" -> "REFUNDED";
+            default -> normalizeStatusAlias(value);
+        };
+    }
+
+    private boolean matchesOrderManager(Order order, String value,
+                                        DirectusBridgeSecurity.DirectusBridgePrincipal principal) {
+        if ("__unassigned__".equals(value) || "Не назначен".equalsIgnoreCase(value)) return !isAssigned(order);
+        if ("__mine__".equals(value)) return isAssignedToPrincipal(order, principal);
+        if (value.startsWith("id:")) return equalsIgnoreCase(order.getManagerDirectusUserId(), value.substring(3));
+        if (value.startsWith("email:")) return equalsIgnoreCase(order.getManagerEmail(), value.substring(6));
+        if (value.startsWith("subject:")) return equalsIgnoreCase(order.getManagerSubject(), value.substring(8));
+        return matchesManager(order, value);
     }
 
     public ImportDryRunResponse dryRunImport(MultipartFile file, ImportMapping mapping, DirectusBridgeSecurity.DirectusBridgePrincipal principal) {

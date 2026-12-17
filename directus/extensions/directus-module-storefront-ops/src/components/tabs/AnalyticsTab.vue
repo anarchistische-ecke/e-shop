@@ -11,18 +11,30 @@
           <h2>Аналитика</h2>
           <p>{{ analyticsState.managerRows.length }} менеджеров</p>
         </div>
-        <button class="button button-secondary" type="button" :disabled="isTabLoading('analytics')" @click="loadAnalytics({ notify: true })">
-          Рассчитать
-        </button>
+        <button class="button button-secondary" type="button" @click="resetAnalytics">Сбросить</button>
       </div>
 
-      <label v-if="!isManagerRole" class="search-field">
-        <span>Менеджер</span>
-        <input v-model.trim="analyticsState.manager" type="search" placeholder="Фильтр" @keyup.enter="loadAnalytics" />
-      </label>
-      <p v-else class="inline-note">
-        Для роли менеджера показываются только ваши заказы, ссылки оплаты и комиссия.
-      </p>
+      <form class="editor-form" @submit.prevent="loadAnalytics({ notify: true })">
+        <label v-if="!isManagerRole" class="ops-field">
+          <span>Менеджер</span>
+          <input v-model.trim="analyticsState.manager" type="search" list="analytics-managers" placeholder="Email или ID" />
+          <datalist id="analytics-managers">
+            <option v-for="name in analyticsState.managers" :key="name" :value="name" />
+          </datalist>
+        </label>
+        <p v-else class="inline-note">Показаны ваши заказы, ссылки оплаты и комиссия.</p>
+        <label class="ops-field">
+          <span>С</span>
+          <input v-model="analyticsState.from" type="datetime-local" />
+        </label>
+        <label class="ops-field">
+          <span>По</span>
+          <input v-model="analyticsState.to" type="datetime-local" />
+        </label>
+        <button class="button button-primary" type="submit" :disabled="isSubmitting || isTabLoading('analytics')">
+          Обновить аналитику
+        </button>
+      </form>
 
       <div v-if="isTabLoading('analytics')" class="empty-state">
         <strong>Считаю показатели</strong>
@@ -54,29 +66,7 @@
             <p class="detail-subtitle">Конверсия заказов отделена от конверсии ссылок менеджеров, чтобы показатели не смешивались.</p>
           </div>
         </header>
-        <div class="form-grid form-grid-three">
-          <label class="ops-field">
-            <span>С</span>
-            <input v-model="analyticsState.from" type="datetime-local" />
-          </label>
-          <label class="ops-field">
-            <span>По</span>
-            <input v-model="analyticsState.to" type="datetime-local" />
-          </label>
-          <label v-if="!isManagerRole" class="ops-field">
-            <span>Менеджер</span>
-            <input v-model.trim="analyticsState.manager" type="text" />
-          </label>
-          <div v-else class="ops-field ops-field-readonly">
-            <span>Менеджер</span>
-            <strong>Только ваши показатели</strong>
-          </div>
-        </div>
-        <div class="sticky-actions sticky-actions-inline">
-          <button class="button button-primary" type="button" :disabled="isSubmitting || isTabLoading('analytics')" @click="loadAnalytics({ notify: true })">
-            Обновить аналитику
-          </button>
-        </div>
+        <p class="inline-note" role="status">{{ analyticsState.appliedLabel }}</p>
 
         <section class="section-block">
           <div class="section-head">
@@ -191,7 +181,7 @@
             <article v-for="row in analyticsState.managerRows" :key="row.managerSubject" class="list-card">
               <div class="list-card-head">
                 <strong>{{ row.managerSubject }}</strong>
-                <span class="pill pill-neutral">{{ row.paidOrders }} paid</span>
+                <span class="pill pill-neutral">{{ row.paidOrders }} оплачено</span>
               </div>
               <div class="list-card-meta">
                 <span>Заказов {{ row.totalOrders }}</span>
@@ -231,5 +221,10 @@
 import StorefrontOpsTabShell from '../StorefrontOpsTabShell.vue';
 import { STOREFRONT_OPS_TAB_PROP_KEYS } from '../../storefront-ops-tab-props.js';
 
-defineProps(STOREFRONT_OPS_TAB_PROP_KEYS);
+const props = defineProps(STOREFRONT_OPS_TAB_PROP_KEYS);
+
+function resetAnalytics() {
+  Object.assign(props.analyticsState, { from: '', to: '', manager: '' });
+  props.loadAnalytics({ notify: true });
+}
 </script>

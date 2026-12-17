@@ -343,6 +343,89 @@ for (const viewport of VIEWPORTS) {
       await expectNoActionOverlap(page);
     });
 
+    test('products search resets offset and paging', async ({ page }) => {
+      await page.route(url => url.pathname === '/storefront-ops-bridge/workspace/products', route => {
+        const url = new URL(route.request().url());
+        const q = url.searchParams.get('q');
+        const offset = Number(url.searchParams.get('offset') || 0);
+        const item = { id: `prod-synthetic-${offset}`, name: q === 'needle' && offset === 0 ? 'Server match' : `Synthetic product ${offset}`, slug: `synthetic-${offset}`, isActive: true, variantCount: 0, totalStock: 0 };
+        return route.fulfill({ json: { items: [item], total: q ? 1 : 121 } });
+      });
+      await openStorefrontOps(page, 'tab=products');
+      const list = page.locator('.workspace-list');
+      await expect(list.getByText('Synthetic product 0')).toBeVisible();
+      await list.getByRole('button', { name: 'Следующая страница' }).click();
+      await expect(list.getByText('Synthetic product 120')).toBeVisible();
+      await list.locator('input[type=search]').fill('needle');
+      await expect(list.getByText('Server match')).toBeVisible();
+      await expect(list.getByText('Synthetic product 0')).not.toBeVisible();
+      await list.getByText('Сбросить').click();
+      await expect(list.getByText('Synthetic product 0')).toBeVisible();
+    });
+
+    test('orders filters apply and reset without overflow', async ({ page }) => {
+      await openStorefrontOps(page, 'tab=orders');
+      const list = page.locator('.workspace-list');
+      await expect(list).toBeVisible();
+
+      const filters = list.locator('summary', { hasText: 'Фильтры' });
+      await filters.click();
+
+      const filterPanel = list.locator('details[open] form');
+      await expect(filterPanel).toBeVisible();
+
+      await filterPanel.getByLabel('Ожидает оплаты').check();
+      await filterPanel.getByLabel('Оплачен').check();
+      await filterPanel.getByLabel('Менеджер').selectOption('__unassigned__');
+      await filterPanel.getByRole('button', { name: 'Сегодня' }).click();
+      expect(await filterPanel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      const capture = async button => {
+        const [request] = await Promise.all([
+          page.waitForRequest(req => new URL(req.url()).pathname === '/storefront-ops-bridge/admin/orders'),
+          button.click(),
+        ]);
+        return new URL(request.url()).searchParams;
+      };
+      const applied = await capture(filterPanel.getByRole('button', { name: 'Применить фильтры' }));
+      expect(applied.get('status')).toBe('PENDING,PAID');
+      expect(applied.get('manager')).toBe('__unassigned__');
+      expect(applied.get('from')).toBeTruthy();
+      expect(applied.get('to')).toBeTruthy();
+
+      await expect(list.getByRole('button', { name: 'Убрать фильтр Оплачен' })).toBeVisible();
+      await expect(filterPanel).toBeHidden();
+      const reset = await capture(list.getByRole('button', { name: 'Сбросить', exact: true }));
+      for (const key of ['status', 'manager', 'from', 'to']) expect(reset.has(key)).toBe(false);
+      await expect(list.getByRole('button', { name: 'Убрать фильтр Оплачен' })).toHaveCount(0);
+      await filters.click();
+      await expect(filterPanel.getByLabel('Оплачен')).not.toBeChecked();
+    });
+
+    test('orders archived filter shows empty state and reset restores summary', async ({ page }) => {
+      await page.route(
+        (url) => url.pathname === '/storefront-ops-bridge/admin/orders',
+        (route) => {
+          const mode = new URL(route.request().url()).searchParams.get('archived');
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              items: mode === 'archived' ? [] : [orderSummary],
+            }),
+          });
+        },
+      );
+      await openStorefrontOps(page, 'tab=orders');
+      const list = page.locator('.workspace-list');
+      const filters = list.locator('summary', { hasText: 'Фильтры' });
+      await filters.click();
+      await list.getByRole('combobox', { name: 'Архив', exact: true }).selectOption('archived');
+      await list.getByRole('button', { name: 'Применить фильтры' }).click();
+      await expect(list.getByText('Заказы не найдены')).toBeVisible();
+      await list.getByRole('button', { name: 'Убрать фильтр Архив' }).click();
+      await expect(list.getByRole('button', { name: orderSummary.receiptEmail })).toBeVisible();
+    });
+
     test('orders detail scrolls on desktop and remains contained', async ({ page }) => {
       await openStorefrontOps(page, 'tab=orders');
       await page.getByRole('button', { name: /incmet@mail\.ru/ }).click();
@@ -542,6 +625,7 @@ test.describe('Storefront Ops homepage publication workflow', () => {
     await children.last().getByLabel('Заголовок', { exact: true }).fill('Несохранённый черновик');
     await expect(saveButton).toBeEnabled();
     const writesBeforeRefresh = mock.requests.filter(({ method }) => method !== 'GET').length;
+    page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'Обновить', exact: true }).click();
     await expect(saveButton).toBeDisabled();
     await copyOutline.click();
