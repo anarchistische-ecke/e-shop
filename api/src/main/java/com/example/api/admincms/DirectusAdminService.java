@@ -356,7 +356,7 @@ public class DirectusAdminService {
             }
             markManagerPaymentLinkPaid(paidOrder.getId());
             if (metrikaOutboxService != null) {
-                metrikaOutboxService.recordOrderPaid(paidOrder);
+                metrikaOutboxService.recordOrderPaid(paidOrder, result.payment());
             }
         }
     }

@@ -171,7 +171,7 @@ class DirectusAdminServiceRefundTest {
         verify(managerPaymentLinkRepository).save(link);
         assertThat(link.getStatus()).isEqualTo("PAID");
         assertThat(link.getPaidAt()).isNotNull();
-        verify(metrikaOutboxService).recordOrderPaid(paidOrder);
+        verify(metrikaOutboxService).recordOrderPaid(paidOrder, payment);
     }
 
     @Test
@@ -213,7 +213,7 @@ class DirectusAdminServiceRefundTest {
         assertThat(detail.order().getStatus()).isEqualTo("PAID");
         assertThat(((PaymentSummary) detail.order().getPaymentSummary()).status()).isEqualTo(PaymentStatus.COMPLETED);
         verify(notificationOrchestrator).orderPaid(paidOrder, completedPayment);
-        verify(metrikaOutboxService).recordOrderPaid(paidOrder);
+        verify(metrikaOutboxService).recordOrderPaid(paidOrder, completedPayment);
     }
 
     @Test
@@ -261,7 +261,7 @@ class DirectusAdminServiceRefundTest {
         assertThat(summary.receiptRegistration()).isEqualTo("succeeded");
         verify(paymentService).reconcileYooKassaPayment("yookassa-payment-1");
         verify(notificationOrchestrator, never()).orderPaid(any(), any());
-        verify(metrikaOutboxService, never()).recordOrderPaid(any());
+        verify(metrikaOutboxService, never()).recordOrderPaid(any(), any());
     }
 
     private PaymentSummary paymentSummary(PaymentStatus status) {

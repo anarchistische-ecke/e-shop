@@ -2,6 +2,8 @@ package com.example.api.metrika;
 
 import com.example.common.domain.Money;
 import com.example.order.domain.Order;
+import com.example.payment.domain.Payment;
+import com.example.payment.domain.PaymentStatus;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,8 +33,13 @@ public class MetrikaOutboxService {
     }
 
     @Transactional
-    public void recordOrderPaid(Order order) {
+    public void recordOrderPaid(Order order, Payment payment) {
         enqueue(order, "order_paid", TARGET_PURCHASE_PAID, order != null ? order.getTotalAmount() : null);
+        // One diagnostic goal per paid order. Only purchase_paid carries revenue.
+        if (order != null && order.getId() != null && payment != null && order.getId().equals(payment.getOrderId())
+                && payment.getStatus() == PaymentStatus.COMPLETED && payment.getConfirmedMethod() != null) {
+            enqueue(order, "paid_method", "paid_method_" + payment.getConfirmedMethod().analyticsCode(), null);
+        }
     }
 
     @Transactional

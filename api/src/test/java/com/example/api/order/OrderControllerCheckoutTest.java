@@ -9,6 +9,7 @@ import com.example.customer.domain.Customer;
 import com.example.customer.service.CustomerService;
 import com.example.order.domain.Order;
 import com.example.order.service.OrderService;
+import com.example.payment.domain.CheckoutMethod;
 import com.example.payment.domain.Payment;
 import com.example.payment.domain.PaymentStatus;
 import com.example.payment.service.PaymentService;
@@ -48,6 +49,18 @@ import static org.mockito.Mockito.when;
 class OrderControllerCheckoutTest {
 
     @Test
+    void publicPaymentAcceptsAnExplicitMethodAndRejectsUnsupportedValues() throws Exception {
+        var mapper = new ObjectMapper();
+        assertThat(mapper.readValue("{\"paymentMethod\":\"SBERPAY\"}",
+                OrderController.PublicPayRequest.class).paymentMethod()).isEqualTo(CheckoutMethod.SBERPAY);
+        assertThat(mapper.readValue("{}", OrderController.PublicPayRequest.class).paymentMethod()).isNull();
+        for (String value : java.util.List.of("1", "\"unsupported\"")) {
+            assertThatThrownBy(() -> mapper.readValue("{\"paymentMethod\":" + value + "}",
+                    OrderController.CheckoutRequest.class)).isInstanceOf(com.fasterxml.jackson.core.JsonProcessingException.class);
+        }
+    }
+
+    @Test
     void publicOrderOnlyShowsTrackingForItsOwnShipment() {
         OrderService orders = mock(OrderService.class);
         NotificationOrchestrator notices = mock(NotificationOrchestrator.class);
@@ -75,7 +88,7 @@ class OrderControllerCheckoutTest {
             for (String input : java.util.List.of("9991234567", "+7 999 123-45-67", "8 (999) 123-45-67")) {
                 var request = new OrderController.CheckoutRequest(UUID.randomUUID(), "buyer@example.test",
                         "Customer", input, "Москва, пункт выдачи", null, null, null, null, null, null,
-                        new OrderController.AddressPartsRequest("", "Москва", "Пункт выдачи", ""), null);
+                        new OrderController.AddressPartsRequest("", "Москва", "Пункт выдачи", ""), null, null);
                 assertThat(request.phone()).isEqualTo("+79991234567");
                 assertThat(validator.validate(request)).isEmpty();
             }
@@ -135,7 +148,7 @@ class OrderControllerCheckoutTest {
                 eq("order-" + orderId),
                 eq(false),
                 eq(customerId.toString()),
-                eq("REDIRECT")
+                eq("REDIRECT"), eq(CheckoutMethod.SBP)
         )).thenReturn(payment);
 
         ResponseEntity<OrderController.OrderCheckoutResponse> response = controller.checkout(
@@ -152,7 +165,7 @@ class OrderControllerCheckoutTest {
                         null,
                         "https://yug-postel.ru/account?order={orderId}#orders",
                         new OrderController.AddressPartsRequest("350000", "Krasnodar", "Street 1", "Flat 2"),
-                        "body-key-1"
+                        "body-key-1", CheckoutMethod.SBP
                 ),
                 null,
                 null
@@ -224,7 +237,7 @@ class OrderControllerCheckoutTest {
                 eq("order-" + orderId),
                 eq(false),
                 eq(customerId.toString()),
-                eq("REDIRECT")
+                eq("REDIRECT"), eq(CheckoutMethod.SBP)
         )).thenReturn(payment);
         when(magicLinkService.requestMagicLink(
                 eq("customer@example.test"),
@@ -248,7 +261,7 @@ class OrderControllerCheckoutTest {
                         ),
                         "https://yug-postel.ru/account?order={orderId}#orders",
                         new OrderController.AddressPartsRequest("350000", "Krasnodar", "Street 1", "Flat 2"),
-                        "body-key-1"
+                        "body-key-1", CheckoutMethod.SBP
                 ),
                 null,
                 null
@@ -326,7 +339,7 @@ class OrderControllerCheckoutTest {
                 eq("order-" + orderId),
                 eq(false),
                 eq(customerId.toString()),
-                eq("REDIRECT")
+                eq("REDIRECT"), eq(CheckoutMethod.SBP)
         )).thenThrow(new IllegalStateException("payment unavailable"));
 
         assertThatThrownBy(() -> controller.checkout(
@@ -343,7 +356,7 @@ class OrderControllerCheckoutTest {
                         null,
                         "https://yug-postel.ru/account?order={orderId}#orders",
                         new OrderController.AddressPartsRequest("350000", "Krasnodar", "Street 1", "Flat 2"),
-                        "body-key-1"
+                        "body-key-1", CheckoutMethod.SBP
                 ),
                 null,
                 null
@@ -396,7 +409,7 @@ class OrderControllerCheckoutTest {
                 eq("order-" + orderId),
                 eq(false),
                 eq(customerId.toString()),
-                eq("REDIRECT")
+                eq("REDIRECT"), eq(CheckoutMethod.SBP)
         )).thenReturn(payment);
 
         OrderController.CheckoutRequest request = new OrderController.CheckoutRequest(
@@ -412,14 +425,14 @@ class OrderControllerCheckoutTest {
                 null,
                 "https://yug-postel.ru/account?order={orderId}#orders",
                 new OrderController.AddressPartsRequest("350000", "Krasnodar", "Street 1", "Flat 2"),
-                "body-key-1"
+                "body-key-1", CheckoutMethod.SBP
         );
 
         if (cartHasItems) {
             assertThatThrownBy(() -> controller.checkout(request, null, null))
                     .isInstanceOf(OrderController.CheckoutCartChangedException.class);
             verify(orderService, never()).findOrderByCheckoutAttempt(anyString(), anyString());
-            verify(paymentService, never()).createYooKassaPayment(any(), any(), any(), any(), any(), any(), any());
+            verify(paymentService, never()).createYooKassaPayment(any(), any(), any(), any(), any(), any(), any(), any());
             return;
         }
 

@@ -12,6 +12,7 @@ import com.example.order.domain.Order;
 import com.example.order.service.OrderService;
 import com.example.order.service.PromoCodeLimitReachedException;
 import com.example.shipment.repository.ShipmentRepository;
+import com.example.payment.domain.CheckoutMethod;
 import com.example.payment.domain.Payment;
 import com.example.payment.service.PaymentService;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -129,6 +130,7 @@ public class OrderController {
     public ResponseEntity<OrderCheckoutResponse> checkout(@Valid @RequestBody CheckoutRequest request,
                                                           @AuthenticationPrincipal Jwt jwt,
                                                           @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        validateMethod(request.paymentMethod, request.confirmationMode);
         Customer customer = resolveCheckoutCustomer(request, jwt);
         UUID customerId = customer.getId();
         boolean savePaymentMethod = jwt != null && Boolean.TRUE.equals(request.savePaymentMethod());
@@ -160,7 +162,7 @@ public class OrderController {
                     "order-" + existingOrder.getId(),
                     savePaymentMethod,
                     customerId.toString(),
-                    resolvePaymentConfirmationMode(request.confirmationMode)
+                    resolvePaymentConfirmationMode(request.confirmationMode), request.paymentMethod
             );
             notifyPaymentCompletedIfNeeded(existingOrder.getStatus(), existingPayment);
             return ResponseEntity.ok(new OrderCheckoutResponse(
@@ -196,7 +198,7 @@ public class OrderController {
                     "order-" + order.getId(),
                     savePaymentMethod,
                     customerId.toString(),
-                    resolvePaymentConfirmationMode(request.confirmationMode)
+                    resolvePaymentConfirmationMode(request.confirmationMode), request.paymentMethod
             );
             notifyPaymentCompletedIfNeeded("PENDING", payment);
             emailService.sendOrderCreatedEmail(order, request.receiptEmail, buildOrderUrl(request.orderPageUrl, order));
@@ -356,6 +358,7 @@ public class OrderController {
     public ResponseEntity<PaymentResponse> payByToken(@PathVariable String token,
                                                       @Valid @RequestBody PublicPayRequest request) {
         Order order = orderService.findByPublicToken(token);
+        validateMethod(request.paymentMethod, request.confirmationMode);
         OrderService.AnalyticsAttribution attribution = toOrderAnalyticsAttribution(request.analyticsAttribution);
         if (attribution != null) {
             order = orderService.updateAnalyticsAttribution(order.getId(), attribution);
@@ -371,7 +374,7 @@ public class OrderController {
                 "order-" + order.getId(),
                 false,
                 null,
-                resolvePaymentConfirmationMode(request.confirmationMode)
+                resolvePaymentConfirmationMode(request.confirmationMode), request.paymentMethod
         );
         notifyPaymentCompletedIfNeeded(order.getStatus(), payment);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -386,7 +389,7 @@ public class OrderController {
         if (result.completedNow()) {
             notificationOrchestrator.orderPaid(updated, result.payment());
             directusAdminService.markManagerPaymentLinkPaid(updated.getId());
-            recordOrderPaid(updated);
+            recordOrderPaid(updated, result.payment());
         }
         attachShipping(updated);
         return ResponseEntity.ok(attachPaymentSummary(updated));
@@ -587,9 +590,9 @@ public class OrderController {
         }
     }
 
-    private void recordOrderPaid(Order order) {
+    private void recordOrderPaid(Order order, Payment payment) {
         if (metrikaOutboxService != null) {
-            metrikaOutboxService.recordOrderPaid(order);
+            metrikaOutboxService.recordOrderPaid(order, payment);
         }
     }
 
@@ -619,7 +622,8 @@ public class OrderController {
             AnalyticsAttributionRequest analyticsAttribution,
             String accountRedirectUrl,
             @Valid AddressPartsRequest addressParts,
-            String idempotencyKey
+            String idempotencyKey,
+            CheckoutMethod paymentMethod
     ) {
         public CheckoutRequest {
             if (phone != null) {
@@ -666,6 +670,7 @@ public class OrderController {
             @Email @NotBlank String receiptEmail,
             String returnUrl,
             String confirmationMode,
+            CheckoutMethod paymentMethod,
             AnalyticsAttributionRequest analyticsAttribution
     ) {}
 
@@ -713,6 +718,7 @@ public class OrderController {
         joiner.add(normalizeValue(request.orderPageUrl));
         joiner.add(normalizeValue(request.accountRedirectUrl));
         joiner.add(normalizeValue(resolvePaymentConfirmationMode(request.confirmationMode)));
+        if (request.paymentMethod != null) joiner.add(request.paymentMethod.name());
         joiner.add(Boolean.TRUE.equals(request.savePaymentMethod) ? "1" : "0");
         joiner.add(normalizeValue(request.customerName));
         joiner.add(normalizeValue(request.phone));
@@ -790,6 +796,12 @@ public class OrderController {
         return "EMBEDDED".equalsIgnoreCase(candidate) ? "EMBEDDED" : "REDIRECT";
     }
 
+    private void validateMethod(CheckoutMethod method, String mode) {
+        if (method != null && !"REDIRECT".equals(resolvePaymentConfirmationMode(mode))) {
+            throw new IllegalArgumentException("Payment method requires redirect");
+        }
+    }
+
     private PaymentResponse toPaymentResponse(Payment payment) {
         if (payment == null) {
             return null;
@@ -847,7 +859,7 @@ public class OrderController {
         Order updated = orderService.findById(payment.getOrderId());
         notificationOrchestrator.orderPaid(updated, payment);
         directusAdminService.markManagerPaymentLinkPaid(updated.getId());
-        recordOrderPaid(updated);
+        recordOrderPaid(updated, payment);
     }
 
     private String applyTokenTemplate(String value, Order order) {

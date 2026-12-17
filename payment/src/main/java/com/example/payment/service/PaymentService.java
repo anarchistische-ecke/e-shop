@@ -7,6 +7,7 @@ import com.example.order.domain.Order;
 import com.example.order.domain.OrderItem;
 import com.example.order.repository.OrderRepository;
 import com.example.order.service.OrderService;
+import com.example.payment.domain.CheckoutMethod;
 import com.example.payment.domain.Payment;
 import com.example.payment.domain.PaymentRefund;
 import com.example.payment.domain.PaymentRefundItem;
@@ -93,6 +94,14 @@ public class PaymentService {
                                          Boolean savePaymentMethod,
                                          String merchantCustomerId,
                                          String confirmationMode) {
+        return createYooKassaPayment(orderId, receiptEmail, returnUrl, idempotencyKey,
+                savePaymentMethod, merchantCustomerId, confirmationMode, null);
+    }
+
+    public Payment createYooKassaPayment(UUID orderId, String receiptEmail, String returnUrl,
+                                         String idempotencyKey, Boolean savePaymentMethod,
+                                         String merchantCustomerId, String confirmationMode,
+                                         CheckoutMethod checkoutMethod) {
         if (yooKassaClient == null) {
             throw new IllegalStateException("YooKassa integration is disabled (set yookassa.enabled=true to enable).");
         }
@@ -143,11 +152,19 @@ public class PaymentService {
         YooKassaClient.CreatePaymentRequest request = new YooKassaClient.CreatePaymentRequest();
         request.amount = YooKassaClient.Amount.of(formatAmount(order.getTotalAmount()), order.getTotalAmount().getCurrency());
         request.capture = true;
-        request.description = "Order " + order.getId();
+        request.description = "Постельное Белье-ЮГ · Заказ №" + order.getId().toString().substring(0, 8);
         request.confirmation = createConfirmation(returnUrl, confirmationMode);
+        if (checkoutMethod != null) {
+            if (!"redirect".equalsIgnoreCase(request.confirmation.type)) {
+                throw new IllegalArgumentException("Payment method requires redirect");
+            }
+            request.paymentMethodData = new YooKassaClient.PaymentMethodData();
+            request.paymentMethodData.type = checkoutMethod.providerType();
+        }
         request.metadata = YooKassaClient.Metadata.of(order.getId().toString(), order.getPublicToken());
         request.receipt = buildReceipt(order, resolvedEmail);
-        if (Boolean.TRUE.equals(savePaymentMethod)) {
+        if (Boolean.TRUE.equals(savePaymentMethod)
+                && (checkoutMethod == null || checkoutMethod == CheckoutMethod.CARD)) {
             request.savePaymentMethod = true;
             if (merchantCustomerId != null && !merchantCustomerId.isBlank()) {
                 request.merchantCustomerId = merchantCustomerId;
@@ -173,6 +190,7 @@ public class PaymentService {
         }
         payment.setStatus(mappedStatus);
         payment = paymentRepository.save(payment);
+        applyConfirmedMethod(payment, response);
 
         syncOrderWithPayment(order, payment, payment.getStatus(), true);
         persistSavedPaymentMethod(order, response);
@@ -293,6 +311,7 @@ public class PaymentService {
         applyConfirmationDetails(payment, response.confirmation, null);
         applyReceiptDetails(payment, response);
         payment = paymentRepository.save(payment);
+        applyConfirmedMethod(payment, response);
         persistSavedPaymentMethod(order, response);
 
         boolean isCurrent = isCurrentPayment(order, payment);
@@ -1089,6 +1108,12 @@ public class PaymentService {
         refund.setRefundAmount(toMoney(response.amount));
         refund.setRefundDate(resolveRefundDate(response));
         return paymentRefundRepository.save(refund);
+    }
+
+    private static void applyConfirmedMethod(Payment payment, YooKassaClient.CreatePaymentResponse response) {
+        if (payment.getStatus() == PaymentStatus.COMPLETED && response.paymentMethod != null) {
+            payment.setConfirmedMethod(CheckoutMethod.fromProvider(response.paymentMethod.type));
+        }
     }
 
     private void persistSavedPaymentMethod(Order order, YooKassaClient.CreatePaymentResponse response) {
