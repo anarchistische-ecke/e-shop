@@ -183,11 +183,20 @@ public class CatalogController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ProductResponse> getProductById(@PathVariable UUID id,
+    public ResponseEntity<ProductResponse> getProductById(@PathVariable String id,
                                                           @RequestParam(defaultValue = "false") boolean includeInactive) {
-        var product = catalogService.getProduct(id).orElseThrow(() -> new IllegalArgumentException("Product not found: " + id));
-        if (!includeInactive && !product.isIsActive()) {
-            throw new IllegalArgumentException("Product not found: " + id);
+        UUID productId;
+        try {
+            productId = UUID.fromString(id);
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!productId.toString().equalsIgnoreCase(id)) {
+            return ResponseEntity.notFound().build();
+        }
+        var product = catalogService.getProduct(productId).orElse(null);
+        if (product == null || (!includeInactive && !product.isIsActive())) {
+            return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok(
                 responseFactory.toProductResponse(product, presentationService.buildPublishedProductPresentation(product).presentation())
